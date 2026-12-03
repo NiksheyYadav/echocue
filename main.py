@@ -1,0 +1,266 @@
+import os
+import sys
+
+# Windowed (no-console) builds have no stdout/stderr; libraries that print would crash.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w")
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+
+from pathlib import Path
+
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtGui import QAction, QIcon
+from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+from audio_stt import AudioSTT
+from llm_client import (
+    LLMWorker, load_settings, resolve_api_key, resolve_model, resolve_stt_model, save_settings,
+)
+from overlay import Overlay
+
+HELP = (
+    "**EchoCue**\n\n"
+    "Listens to the other person through your speakers (meeting, call, practice audio). "
+    "It is transcribed locally and an answer streams here.\n\n"
+    "- `Ctrl+Shift+Space` pause/resume listening\n"
+    "- `Ctrl+Shift+H` show/hide overlay\n"
+    "- `Ctrl+Shift+A` generate answer now\n"
+    "- `Ctrl+Shift+X` clear"
+)
+
+
+class Hotkeys(QObject):
+    toggle_listen = pyqtSignal()
+    toggle_overlay = pyqtSignal()
+    ask = pyqtSignal()
+    clear = pyqtSignal()
+
+    def start(self):
+        from pynput import keyboard
+
+        self._l = keyboard.GlobalHotKeys({
+            "<ctrl>+<shift>+<space>": self.toggle_listen.emit,
+            "<ctrl>+<shift>+h": self.toggle_overlay.emit,
+            "<ctrl>+<shift>+a": self.ask.emit,
+            "<ctrl>+<shift>+x": self.clear.emit,
+        })
+        self._l.start()
+
+    def stop(self):
+        if getattr(self, "_l", None):
+            self._l.stop()
+
+
+class Controller(QObject):
+    def __init__(self, ov: Overlay):
+        super().__init__()
+        self.ov = ov
+        self.settings = load_settings()
+        self.transcript = ""
+        self.buffer = ""
+        self.listening = True
+        self.worker = None
+        self._old = []
+
+        ov.set_context(self.settings.get("context", ""))
+        ov.set_auto(self.settings.get("auto", True))
+        ov.set_model(resolve_model(self.settings))
+        ov.set_answer(HELP)
+        if resolve_api_key(self.settings):
+            ov.set_key_state("API key saved. Paste a new one to replace it.")
+        else:
+            ov.set_key_state("No API key yet - paste it above and press Save && use.")
+            ov.open_setup()
+
+        ov.listen_toggled.connect(self.toggle_listen)
+        ov.ask_clicked.connect(self.ask)
+        ov.clear_clicked.connect(self.clear)
+        ov.settings_saved.connect(self.save_key)
+
+        self.stt = AudioSTT(resolve_stt_model(self.settings))
+        self.stt.transcript_ready.connect(self.on_transcript)
+        self.stt.status.connect(self.on_stt_status)
+        self.stt.error.connect(self.on_stt_error)
+
+    def start(self):
+        self.stt.start()
+
+    # ---- helpers ----
+    def idle_status(self):
+        self.ov.set_status("Listening" if self.listening else "Paused")
+
+    def retire_worker(self):
+        w, self.worker = self.worker, None
+        if w is not None:
+            w.cancel()
+            for s in (w.token_received, w.response_done, w.error):
+                try:
+                    s.disconnect()
+                except TypeError:
+                    pass
+            self._old.append(w)
+        self._old = [o for o in self._old if o.isRunning()]
+        if w is not None and w.isRunning() and w not in self._old:
+            self._old.append(w)
+
+    # ---- STT ----
+    def on_stt_status(self, s):
+        if s == "ready":
+            self.ov.set_heard("")
+            self.idle_status()
+        else:
+            self.ov.set_status("Loading", "speech model")
+            self.ov.set_heard(s, note=True)
+
+    def on_stt_error(self, msg):
+        self.ov.set_status("Error", "audio")
+        self.ov.set_answer(f"**Error:** {msg}")
+
+    def on_transcript(self, text, stt_ms):
+        self.transcript = (self.transcript + " " + text).strip()[-2000:]
+        self.ov.set_heard(text)
+        self.ov.set_latency(stt=stt_ms)
+        if self.ov.auto_enabled():
+            self.ask()
+
+    # ---- LLM ----
+    def ask(self):
+        if not self.transcript.strip():
+            self.ov.set_answer("*No transcript yet. Play a question through your speakers first.*")
+            return
+        key = resolve_api_key(self.settings)
+        if not key:
+            self.ov.open_setup()
+            self.ov.set_answer("**Add your NVIDIA API key first.** Follow the Setup steps above, then press Save && use.")
+            return
+        self.retire_worker()
+        self.buffer = ""
+        self.ov.clear_answer()
+        self.ov.reset_llm_latency()
+        self.ov.set_status("Thinking")
+        w = LLMWorker(key, resolve_model(self.settings), self.ov.context_text(), self.transcript[-600:])
+        w.token_received.connect(self.on_token)
+        w.response_done.connect(self.on_done)
+        w.error.connect(self.on_llm_error)
+        self.worker = w
+        w.start()
+
+    def on_token(self, tok):
+        self.buffer += tok
+        if self.buffer.strip() == "[WAITING]":
+            return
+        self.ov.append_token(tok)
+
+    def on_done(self, ttft, total):
+        self.ov.flush()
+        self.ov.set_latency(ttft=ttft, total=total)
+        if self.buffer.strip() == "[WAITING]":
+            self.ov.set_answer("*Waiting for a clear question...*")
+        self.idle_status()
+
+    def on_llm_error(self, msg):
+        self.ov.set_status("Error", "LLM")
+        self.ov.set_answer(f"**Error:** {msg}")
+
+    # ---- actions ----
+    def toggle_listen(self):
+        self.listening = not self.listening
+        self.stt.set_listening(self.listening)
+        self.ov.set_listening_button(self.listening)
+        if not (self.worker and self.worker.isRunning()):
+            self.idle_status()
+
+    def clear(self):
+        self.retire_worker()
+        self.transcript = ""
+        self.buffer = ""
+        self.ov.clear_answer()
+        self.ov.set_heard("")
+        self.ov.set_answer(HELP)
+        self.idle_status()
+
+    def save_key(self, key, model):
+        if key:
+            self.settings["api_key"] = key
+        if model:
+            self.settings["model"] = model
+        self.persist()
+        self.ov.key_edit.clear()
+        self.ov.set_key_state("Saved. Using " + resolve_model(self.settings))
+        self.ov.set_answer("**Settings saved.** Play a question or press Ask Now.")
+
+    def persist(self):
+        self.settings["context"] = self.ov.context_text()
+        self.settings["auto"] = self.ov.auto_enabled()
+        try:
+            save_settings(self.settings)
+        except OSError:
+            pass
+
+    def shutdown(self):
+        self.persist()
+        self.retire_worker()
+        self.stt.stop()
+        self.stt.wait(4000)
+        for w in self._old:
+            w.wait(2000)
+
+
+def resource_path(rel: str) -> str:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+    return str(base / rel)
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    app.setApplicationName("EchoCue")
+    icon = QIcon(resource_path("assets/icon.png"))
+    app.setWindowIcon(icon)
+    ov = Overlay()
+    ctl = Controller(ov)
+
+    hk = Hotkeys()
+    hk.toggle_listen.connect(ctl.toggle_listen)
+    hk.ask.connect(ctl.ask)
+    hk.clear.connect(ctl.clear)
+
+    def toggle_overlay():
+        if ov.isVisible():
+            ov.hide()
+        else:
+            ov.show()
+            ov.raise_()
+
+    hk.toggle_overlay.connect(toggle_overlay)
+    ov.quit_requested.connect(app.quit)
+
+    tray = QSystemTrayIcon(icon, app)
+    tray.setToolTip("EchoCue")
+    menu = QMenu()
+    act_show = QAction("Show / hide overlay", menu)
+    act_show.triggered.connect(toggle_overlay)
+    act_pause = QAction("Pause / resume listening", menu)
+    act_pause.triggered.connect(ctl.toggle_listen)
+    act_quit = QAction("Quit EchoCue", menu)
+    act_quit.triggered.connect(app.quit)
+    for a in (act_show, act_pause, act_quit):
+        menu.addAction(a)
+    tray.setContextMenu(menu)
+    tray.activated.connect(
+        lambda r: toggle_overlay() if r == QSystemTrayIcon.ActivationReason.Trigger else None
+    )
+    tray.show()
+    app._keep = (tray, menu, act_show, act_pause, act_quit)
+    app.aboutToQuit.connect(lambda: (hk.stop(), ctl.shutdown()))
+
+    ov.show()
+    hk.start()
+    ctl.start()
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

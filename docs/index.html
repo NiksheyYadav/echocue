@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoCue — hears them, writes your answer</title>
+<meta name="description" content="EchoCue listens to the other person on your calls and practice sessions and streams a ready-to-adapt answer onto a small on-screen overlay. Free desktop app for Windows 10/11.">
+<meta property="og:title" content="EchoCue — hears them, writes your answer">
+<meta property="og:description" content="Local speech-to-text. Streaming answers. A small overlay that stays where you can see it. Free for Windows.">
+<meta name="theme-color" content="#06100f">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#06100f;--ink2:#0a1b19;--line:rgba(190,255,240,.11);--tx:#e8f4f1;--mu:#86a39c;--aq:#46f0d2;--am:#ffb84d;--co:#ff6b57;--r:24px;
+ --disp:'Bricolage Grotesque','Segoe UI',system-ui,sans-serif;--body:'Instrument Sans','Segoe UI',system-ui,sans-serif;--mono:'JetBrains Mono',Consolas,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:90px}
+body{background:var(--ink);color:var(--tx);font:400 17px/1.6 var(--body);overflow-x:hidden;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+img{display:block;max-width:100%}
+::selection{background:var(--am);color:#1a1000}
+.wrap{width:min(1180px,92vw);margin:0 auto}
+
+/* atmosphere */
+.grain{position:fixed;inset:0;z-index:90;pointer-events:none;opacity:.07;mix-blend-mode:overlay;
+ background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+.glow{position:fixed;left:0;top:0;width:520px;height:520px;margin:-260px 0 0 -260px;z-index:0;pointer-events:none;border-radius:50%;
+ background:radial-gradient(circle,rgba(70,240,210,.16),rgba(70,240,210,0) 62%);will-change:transform}
+.progress{position:fixed;top:0;left:0;height:3px;width:100%;transform-origin:0 50%;transform:scaleX(0);z-index:100;background:linear-gradient(90deg,var(--aq),var(--am),var(--co))}
+.blob{position:absolute;filter:blur(90px);opacity:.55;pointer-events:none;will-change:transform;animation:morph 14s ease-in-out infinite}
+@keyframes morph{0%,100%{border-radius:60% 40% 55% 45%/55% 45% 60% 40%}50%{border-radius:38% 62% 44% 56%/48% 58% 42% 52%}}
+@keyframes drift{0%,100%{translate:0 0}50%{translate:40px -30px}}
+
+/* nav */
+nav{position:fixed;top:14px;left:50%;transform:translateX(-50%);width:min(1100px,94vw);z-index:80;display:flex;align-items:center;justify-content:space-between;
+ padding:10px 14px 10px 18px;border:1px solid var(--line);border-radius:999px;background:rgba(8,22,20,.55);backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4)}
+.brand{display:flex;align-items:center;gap:10px;font:700 19px var(--disp);letter-spacing:-.02em}
+.brand img{width:28px;height:28px;border-radius:8px}
+.links{display:flex;gap:26px;font-size:15px;color:var(--mu)}
+.links a{position:relative;transition:color .3s}
+.links a:hover{color:var(--tx)}
+.links a::after{content:"";position:absolute;left:0;right:0;bottom:-4px;height:1px;background:var(--aq);transform:scaleX(0);transform-origin:left;transition:transform .4s cubic-bezier(.2,.8,.2,1)}
+.links a:hover::after{transform:scaleX(1)}
+.btn{--b:var(--am);display:inline-flex;align-items:center;gap:10px;padding:14px 26px;border-radius:999px;font:600 16px var(--body);color:#1a1000;background:var(--b);
+ border:0;cursor:pointer;position:relative;overflow:hidden;transition:box-shadow .4s,transform .25s;box-shadow:0 10px 40px -10px rgba(255,184,77,.6)}
+.btn::before{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);transform:translateX(-120%);transition:transform .9s}
+.btn:hover::before{transform:translateX(120%)}
+.btn:hover{box-shadow:0 14px 56px -8px rgba(255,184,77,.85)}
+.btn.sm{padding:9px 18px;font-size:14px}
+.btn.ghost{background:transparent;color:var(--tx);border:1px solid var(--line);box-shadow:none}
+.btn.ghost:hover{border-color:var(--aq);box-shadow:0 0 34px -10px var(--aq)}
+.btn svg{width:18px;height:18px}
+
+/* hero */
+.hero{position:relative;min-height:100vh;display:grid;align-items:center;padding:150px 0 90px;overflow:hidden}
+.hero .wrap{display:grid;grid-template-columns:1.02fr 1fr;gap:56px;align-items:center;position:relative;z-index:2}
+.pill{display:inline-flex;align-items:center;gap:10px;padding:7px 15px;border:1px solid var(--line);border-radius:999px;font:500 13px var(--mono);color:var(--mu);background:rgba(255,255,255,.03)}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--aq);box-shadow:0 0 0 0 var(--aq);animation:ping 2s infinite}
+@keyframes ping{70%{box-shadow:0 0 0 10px rgba(70,240,210,0)}100%{box-shadow:0 0 0 0 rgba(70,240,210,0)}}
+h1{font:800 clamp(46px,6.6vw,96px)/.98 var(--disp);letter-spacing:-.045em;margin:24px 0 24px;font-variation-settings:'opsz' 96}
+h1 .grad{background:linear-gradient(100deg,var(--aq),var(--am) 45%,var(--co) 80%,var(--aq));background-size:240% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:flow 7s linear infinite;display:inline-block}
+@keyframes flow{to{background-position:-240% 0}}
+.lead{font-size:clamp(18px,1.6vw,21px);color:var(--mu);max-width:34em}
+.cta{display:flex;flex-wrap:wrap;gap:14px;margin:34px 0 26px}
+.facts{display:flex;flex-wrap:wrap;gap:8px 22px;font:500 13px var(--mono);color:var(--mu)}
+.facts span::before{content:"◆ ";color:var(--aq)}
+.rings{position:absolute;right:-8%;top:50%;width:900px;height:900px;margin-top:-450px;z-index:1;pointer-events:none}
+.rings b{position:absolute;inset:0;border-radius:50%;border:1px solid rgba(70,240,210,.4);transform:scale(.1);opacity:0;animation:ring 9s cubic-bezier(.2,.6,.3,1) infinite}
+.rings b:nth-child(2){animation-delay:2.25s;border-color:rgba(255,184,77,.35)}
+.rings b:nth-child(3){animation-delay:4.5s}
+.rings b:nth-child(4){animation-delay:6.75s;border-color:rgba(255,107,87,.3)}
+@keyframes ring{0%{transform:scale(.1);opacity:0}12%{opacity:.9}100%{transform:scale(1);opacity:0}}
+
+/* demo window */
+.stage{perspective:1400px}
+.win{transform:rotateY(-7deg) rotateX(3deg);transition:transform .8s cubic-bezier(.2,.8,.2,1);border-radius:18px;background:rgba(14,22,28,.92);border:1px solid rgba(255,255,255,.14);
+ box-shadow:0 50px 120px -30px rgba(0,0,0,.9),0 0 0 1px rgba(70,240,210,.05),0 0 100px -30px rgba(70,240,210,.45);padding:14px 16px 12px;font:13px var(--body);animation:float 7s ease-in-out infinite}
+.stage:hover .win{transform:rotateY(0) rotateX(0)}
+@keyframes float{0%,100%{translate:0 0}50%{translate:0 -12px}}
+.wbar{display:flex;align-items:center;gap:9px;margin-bottom:10px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--aq);transition:background .4s,box-shadow .4s;box-shadow:0 0 14px var(--aq)}
+.dot.think{background:var(--am);box-shadow:0 0 14px var(--am)}
+.wbar strong{font-weight:600}
+.wbar .sp{flex:1}
+.fake-sl{width:70px;height:4px;border-radius:2px;background:rgba(255,255,255,.22);position:relative}
+.fake-sl::after{content:"";position:absolute;right:6px;top:-4px;width:12px;height:12px;border-radius:50%;background:#e8eaee}
+.wave{display:flex;align-items:center;gap:3px;height:30px;margin:2px 0 8px}
+.wave i{flex:1;max-width:5px;border-radius:3px;background:var(--aq);height:20%;animation:wv 1.1s ease-in-out infinite;transition:opacity .4s}
+@keyframes wv{50%{height:100%}}
+.wave.idle i{animation-play-state:paused;opacity:.25;height:14%}
+.heard{color:#8f96a3;font-size:12px;min-height:2.6em}
+.ans{font:400 13.5px/1.55 var(--body);min-height:178px;color:#f1f4f7;padding-top:4px}
+.ans li{list-style:none;margin:0 0 7px;padding-left:16px;position:relative}
+.ans li::before{content:"";position:absolute;left:2px;top:.62em;width:5px;height:5px;border-radius:50%;background:#fff}
+.ans b{color:var(--am)}
+.caret{display:inline-block;width:7px;height:1em;background:var(--aq);vertical-align:-2px;margin-left:2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.wbtns{display:flex;gap:6px;margin:6px 0 8px}
+.wbtns span{padding:4px 10px;border-radius:6px;background:rgba(255,255,255,.09);font-size:12px}
+.wfoot{font:11px var(--mono);color:#7ee0a8}
+.demo-note{margin-top:14px;font:12px var(--mono);color:var(--mu);text-align:center}
+
+/* marquee */
+.marq{border-block:1px solid var(--line);padding:22px 0;overflow:hidden;background:rgba(255,255,255,.015);position:relative;z-index:2}
+.marq div{display:flex;gap:60px;width:max-content;animation:mq 38s linear infinite;font:700 clamp(22px,3vw,34px) var(--disp);letter-spacing:-.02em;color:transparent;-webkit-text-stroke:1px rgba(232,244,241,.45)}
+.marq span::after{content:"✦";margin-left:60px;color:var(--am);-webkit-text-stroke:0}
+.marq:hover div{animation-play-state:paused}
+@keyframes mq{to{transform:translateX(-50%)}}
+
+/* sections */
+section{position:relative;padding:130px 0;z-index:2}
+.eyebrow{font:500 13px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--aq);margin-bottom:16px}
+h2{font:800 clamp(34px,4.6vw,66px)/1.02 var(--disp);letter-spacing:-.04em;max-width:15em;margin-bottom:18px}
+.sub{color:var(--mu);max-width:36em;font-size:19px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:64px;position:relative}
+.card{position:relative;border:1px solid var(--line);border-radius:var(--r);padding:34px 30px;background:linear-gradient(160deg,rgba(255,255,255,.05),rgba(255,255,255,.012));overflow:hidden;transition:border-color .5s,transform .6s cubic-bezier(.2,.8,.2,1)}
+.card::after{content:"";position:absolute;inset:-1px;border-radius:inherit;background:radial-gradient(420px circle at var(--mx,50%) var(--my,0%),rgba(70,240,210,.16),transparent 45%);opacity:0;transition:opacity .5s;pointer-events:none}
+.card:hover{border-color:rgba(70,240,210,.4)}
+.card:hover::after{opacity:1}
+.num{font:800 64px/1 var(--disp);letter-spacing:-.05em;background:linear-gradient(180deg,var(--am),transparent 120%);-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:18px}
+.card h3{font:700 24px/1.15 var(--disp);letter-spacing:-.03em;margin-bottom:10px}
+.card p{color:var(--mu);font-size:16px}
+.bento{display:grid;grid-template-columns:repeat(6,1fr);gap:18px;margin-top:64px}
+.bento .card{padding:30px}
+.t1{grid-column:span 3}.t2{grid-column:span 3}.t3{grid-column:span 2}.t4{grid-column:span 2}.t5{grid-column:span 2}.t6{grid-column:span 4}.t7{grid-column:span 2}
+.ico{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:rgba(70,240,210,.1);border:1px solid rgba(70,240,210,.25);margin-bottom:20px;font-size:22px}
+.kbd{display:inline-block;font:500 12px var(--mono);padding:3px 8px;border:1px solid var(--line);border-bottom-width:2px;border-radius:7px;background:rgba(255,255,255,.05);margin:2px 3px 2px 0}
+.tilt{transform:perspective(900px) rotateX(var(--rx,0)) rotateY(var(--ry,0))}
+
+/* setup */
+.setup{display:grid;grid-template-columns:1fr 1.1fr;gap:64px;align-items:start}
+.list{counter-reset:s;display:grid;gap:14px;margin-top:34px}
+.list li{list-style:none;counter-increment:s;display:flex;gap:18px;align-items:flex-start;padding:20px 22px;border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.025);transition:transform .5s cubic-bezier(.2,.8,.2,1),border-color .4s}
+.list li:hover{transform:translateX(8px);border-color:rgba(255,184,77,.5)}
+.list li::before{content:counter(s);flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font:700 16px var(--disp);color:#1a1000;background:var(--am)}
+.list b{display:block;font:700 18px var(--disp);letter-spacing:-.02em}
+.list span{color:var(--mu);font-size:15.5px}
+code{font:500 .9em var(--mono);color:var(--aq);background:rgba(70,240,210,.08);padding:2px 7px;border-radius:6px}
+.keybox{border:1px dashed rgba(255,184,77,.5);border-radius:20px;padding:30px;background:rgba(255,184,77,.04)}
+.keybox .k{font:500 15px var(--mono);color:var(--am);word-break:break-all;margin:14px 0;padding:14px 16px;border-radius:12px;background:rgba(0,0,0,.35)}
+.keybox p{color:var(--mu);font-size:15.5px}
+
+/* download */
+.dl{margin:0 0 0;text-align:center;border-radius:40px;padding:90px 30px;border:1px solid var(--line);position:relative;overflow:hidden;
+ background:radial-gradient(900px 400px at 50% 0%,rgba(255,184,77,.16),transparent 70%),radial-gradient(700px 400px at 90% 100%,rgba(70,240,210,.14),transparent 70%),var(--ink2)}
+.dl h2{margin:0 auto 14px;max-width:11em}
+.dl .sub{margin:0 auto 36px}
+.dl .btn{font-size:19px;padding:20px 38px}
+.req{display:flex;justify-content:center;flex-wrap:wrap;gap:10px 26px;margin-top:30px;font:500 13px var(--mono);color:var(--mu)}
+.warn{max-width:660px;margin:34px auto 0;text-align:left;font-size:14.5px;color:var(--mu);border-left:2px solid var(--am);padding:4px 0 4px 18px}
+.warn b{color:var(--tx)}
+
+/* faq */
+.faq{max-width:860px;margin-top:50px}
+.q{border-bottom:1px solid var(--line)}
+.q button{all:unset;box-sizing:border-box;width:100%;display:flex;justify-content:space-between;align-items:center;gap:20px;padding:26px 4px;cursor:pointer;font:700 clamp(19px,2vw,24px) var(--disp);letter-spacing:-.025em}
+.q button:focus-visible{outline:2px solid var(--aq);outline-offset:2px}
+.q .pm{flex:none;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);position:relative;transition:transform .5s cubic-bezier(.2,.8,.2,1),background .4s}
+.q .pm::before,.q .pm::after{content:"";position:absolute;left:50%;top:50%;width:12px;height:2px;margin:-1px 0 0 -6px;background:var(--tx);transition:transform .5s}
+.q .pm::after{transform:rotate(90deg)}
+.q[data-open] .pm{background:var(--am);transform:rotate(180deg)}
+.q[data-open] .pm::before,.q[data-open] .pm::after{background:#1a1000}
+.q[data-open] .pm::after{transform:rotate(0)}
+.q .a{display:grid;grid-template-rows:0fr;transition:grid-template-rows .6s cubic-bezier(.2,.8,.2,1)}
+.q[data-open] .a{grid-template-rows:1fr}
+.q .a>div{overflow:hidden;color:var(--mu);font-size:17px}
+.q .a p{padding:0 4px 26px;max-width:46em}
+footer{padding:60px 0 50px;border-top:1px solid var(--line);color:var(--mu);font-size:14px;position:relative;z-index:2}
+footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:center}
+
+/* reveal */
+[data-r]{opacity:0;transform:translateY(34px);filter:blur(8px);transition:opacity 1s cubic-bezier(.2,.8,.2,1),transform 1s cubic-bezier(.2,.8,.2,1),filter 1s;transition-delay:var(--d,0s)}
+[data-r].in{opacity:1;transform:none;filter:none}
+
+@media(max-width:940px){
+ .links{display:none}
+ .hero .wrap,.setup{grid-template-columns:1fr}
+ .steps{grid-template-columns:1fr}
+ .bento{grid-template-columns:1fr 1fr}.bento .card{grid-column:span 2!important}
+ .rings{right:-60%;opacity:.6}
+ .win{transform:none}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition-duration:.01ms!important}
+ html{scroll-behavior:auto}
+ [data-r]{opacity:1;transform:none;filter:none}
+ .glow{display:none}
+}
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<div class="glow" id="glow"></div>
+<div class="grain"></div>
+
+<nav>
+  <a class="brand" href="#top"><img src="icon.png" alt="">EchoCue</a>
+  <div class="links"><a href="#how">How it works</a><a href="#features">Features</a><a href="#setup">API key</a><a href="#faq">FAQ</a></div>
+  <a class="btn sm" data-dl href="https://github.com/NiksheyYadav/echocue/releases/latest/download/EchoCue-Windows.zip">Download</a>
+</nav>
+
+<header class="hero" id="top">
+  <div class="blob" style="width:520px;height:520px;left:-8%;top:8%;background:#0f7f70" data-p=".12"></div>
+  <div class="blob" style="width:440px;height:440px;right:2%;bottom:-6%;background:#b9701d;animation-delay:-5s" data-p="-.08"></div>
+  <div class="blob" style="width:340px;height:340px;left:40%;top:-6%;background:#7a2f2a;opacity:.35;animation-delay:-9s" data-p=".18"></div>
+  <div class="rings"><b></b><b></b><b></b><b></b></div>
+  <div class="wrap">
+    <div>
+      <span class="pill" data-r><i></i>Free · Windows 10 / 11 · v1.0</span>
+      <h1 data-r style="--d:.08s">Hears them.<br><span class="grad">Writes your answer.</span></h1>
+      <p class="lead" data-r style="--d:.16s">EchoCue listens to the other person through your speakers, transcribes it on your own machine, and streams a ready‑to‑adapt answer onto a small overlay that stays right where you can see it.</p>
+      <div class="cta" data-r style="--d:.24s">
+        <a class="btn" data-dl data-mag href="https://github.com/NiksheyYadav/echocue/releases/latest/download/EchoCue-Windows.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>Download for Windows</a>
+        <a class="btn ghost" data-mag href="#how">See how it works</a>
+      </div>
+      <div class="facts" data-r style="--d:.32s"><span>Local speech‑to‑text</span><span>Streaming answers</span><span>Hotkeys + tray</span></div>
+    </div>
+    <div class="stage" data-r style="--d:.2s">
+      <div class="win" aria-label="Animated preview of the EchoCue overlay">
+        <div class="wbar"><span class="dot" id="dDot"></span><strong id="dSt">Listening</strong><span class="sp"></span><span style="color:#8f96a3;font-size:11px">Opacity</span><span class="fake-sl"></span></div>
+        <div class="wave" id="dWave"></div>
+        <div class="heard" id="dHeard"></div>
+        <ul class="ans" id="dAns"></ul>
+        <div class="wbtns"><span>Pause</span><span>Context</span><span>Ask Now</span><span>Clear</span><span>Setup</span></div>
+        <div class="wfoot" id="dFoot">STT: --ms | TTFT: --ms | Total: --ms</div>
+      </div>
+      <p class="demo-note">Illustrative animation — real timings depend on your PC and model.</p>
+    </div>
+  </div>
+</header>
+
+<div class="marq" aria-hidden="true"><div id="mq"></div></div>
+
+<section id="how">
+  <div class="wrap">
+    <p class="eyebrow" data-r>How it works</p>
+    <h2 data-r style="--d:.06s">Three moves. Under a second of thinking for you.</h2>
+    <p class="sub" data-r style="--d:.12s">No browser extension, no meeting bot, nobody to invite. EchoCue runs on your PC and listens to whatever your speakers play.</p>
+    <div class="steps">
+      <div class="card" data-r data-glow style="--d:.05s"><div class="num">01</div><h3>It listens</h3><p>Captures system audio with Windows loopback and spots when someone starts and stops talking.</p></div>
+      <div class="card" data-r data-glow style="--d:.15s"><div class="num">02</div><h3>It transcribes — locally</h3><p>Whisper runs on your CPU. Your audio never leaves your computer; only the short text is sent for the answer.</p></div>
+      <div class="card" data-r data-glow style="--d:.25s"><div class="num">03</div><h3>It writes</h3><p>An NVIDIA NIM model streams a tight answer using STAR, Present‑Past‑Future, or clean code with complexity.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="features" style="padding-top:20px">
+  <div class="wrap">
+    <p class="eyebrow" data-r>Features</p>
+    <h2 data-r style="--d:.06s">Small window. Serious plumbing.</h2>
+    <div class="bento">
+      <div class="card tilt t1" data-r data-glow data-tilt><div class="ico">🎧</div><h3>Hears the other side</h3><p>WASAPI loopback picks up exactly what your speakers play — Zoom, Meet, Teams, a recording, anything.</p></div>
+      <div class="card tilt t2" data-r data-glow data-tilt style="--d:.08s"><div class="ico">⚡</div><h3>Built for low latency</h3><p>Streaming tokens, a live latency footer (<code>STT · TTFT · Total</code>) and a 4‑thread int8 Whisper.</p></div>
+      <div class="card tilt t3" data-r data-glow data-tilt><div class="ico">🧠</div><h3>Right framework</h3><p>Detects the question type and answers in the matching shape.</p></div>
+      <div class="card tilt t4" data-r data-glow data-tilt style="--d:.08s"><div class="ico">📝</div><h3>Your context</h3><p>Paste your role, topic or resume highlights so answers sound like you.</p></div>
+      <div class="card tilt t5" data-r data-glow data-tilt style="--d:.16s"><div class="ico">🪟</div><h3>Always on top</h3><p>Draggable, resizable, adjustable opacity. It lives in your tray too.</p></div>
+      <div class="card tilt t6" data-r data-glow data-tilt><div class="ico">⌨️</div><h3>Global hotkeys</h3><p>Stay in your meeting window and drive it from the keyboard.<br><br>
+        <span class="kbd">Ctrl+Shift+Space</span> pause / resume &nbsp; <span class="kbd">Ctrl+Shift+A</span> answer now<br>
+        <span class="kbd">Ctrl+Shift+H</span> show / hide &nbsp; <span class="kbd">Ctrl+Shift+X</span> clear</p></div>
+      <div class="card tilt t7" data-r data-glow data-tilt style="--d:.1s"><div class="ico">🔒</div><h3>Private by design</h3><p>Audio stays local. Your API key stays on your PC.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="setup">
+  <div class="wrap setup">
+    <div>
+      <p class="eyebrow" data-r>One‑time setup</p>
+      <h2 data-r style="--d:.06s">Get your free NVIDIA NIM key.</h2>
+      <p class="sub" data-r style="--d:.12s">EchoCue uses NVIDIA's hosted models for the answers. You bring your own key — the app walks you through it too (the <b>Setup</b> button).</p>
+      <ol class="list">
+        <li data-r><div><b>Open build.nvidia.com</b><span>Go to <a href="https://build.nvidia.com/settings/api-keys" target="_blank" rel="noopener"><code>build.nvidia.com/settings/api-keys</code></a> and sign in or create a free NVIDIA account.</span></div></li>
+        <li data-r style="--d:.08s"><div><b>Generate an API key</b><span>Click <i>Generate API Key</i> (a.k.a. <i>Generate Personal Key</i>), name it, pick an expiry.</span></div></li>
+        <li data-r style="--d:.16s"><div><b>Paste it into EchoCue</b><span>Copy the key (starts with <code>nvapi-</code>), paste it in the app's box, press <b>Save &amp; use</b>. Done.</span></div></li>
+      </ol>
+    </div>
+    <div class="keybox" data-r style="--d:.2s">
+      <div class="eyebrow" style="color:var(--am)">What it looks like</div>
+      <div class="k">nvapi-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</div>
+      <p>Treat it like a password. EchoCue saves it only on your own PC (<code>%APPDATA%\EchoCue</code>) and sends it only to NVIDIA with your requests.</p>
+      <p style="margin-top:14px">Prefer files? Drop a <code>.env</code> next to <code>EchoCue.exe</code> with <code>NVIDIA_API_KEY=nvapi-…</code>.</p>
+    </div>
+  </div>
+</section>
+
+<section id="download" style="padding-top:20px">
+  <div class="wrap">
+    <div class="dl" data-r>
+      <p class="eyebrow">Free for Windows</p>
+      <h2>Ready when the next question lands.</h2>
+      <p class="sub">Unzip, run <code>EchoCue.exe</code>, paste your key. That's the whole install.</p>
+      <a class="btn" data-dl data-mag href="https://github.com/NiksheyYadav/echocue/releases/latest/download/EchoCue-Windows.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>Download EchoCue · ~130 MB</a>
+      <div class="req"><span>Windows 10 / 11 (64‑bit)</span><span>~4 GB RAM</span><span>Internet for answers</span><span>First run downloads a ~150 MB speech model</span></div>
+      <div class="warn"><b>Heads‑up:</b> the app isn't code‑signed yet, so Windows SmartScreen may say "Windows protected your PC". Click <b>More info → Run anyway</b>. Some antivirus tools are cautious about new unsigned apps; you can inspect the source on GitHub.</div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <p class="eyebrow" data-r>FAQ</p>
+    <h2 data-r style="--d:.06s">Good questions.</h2>
+    <div class="faq" id="faq-list">
+      <div class="q" data-r><button aria-expanded="false">Does it work on Mac or Linux?<span class="pm"></span></button><div class="a"><div><p>Not yet. EchoCue relies on Windows WASAPI loopback audio, so it's Windows 10/11 only for now.</p></div></div></div>
+      <div class="q" data-r><button aria-expanded="false">Is it really free?<span class="pm"></span></button><div class="a"><div><p>EchoCue is free. The answers come from NVIDIA's hosted API using your own key; NVIDIA's current free tier and limits are on build.nvidia.com and may change.</p></div></div></div>
+      <div class="q" data-r><button aria-expanded="false">What leaves my computer?<span class="pm"></span></button><div class="a"><div><p>Audio is transcribed on your PC and never uploaded. Only the last ~600 characters of transcript plus the context you typed are sent to NVIDIA to generate an answer.</p></div></div></div>
+      <div class="q" data-r><button aria-expanded="false">Will it show up if I share my screen?<span class="pm"></span></button><div class="a"><div><p>Yes — it's a normal visible window, and that's by design. You can hide it any time with <span class="kbd">Ctrl+Shift+H</span>.</p></div></div></div>
+      <div class="q" data-r><button aria-expanded="false">Can I use it in real interviews or exams?<span class="pm"></span></button><div class="a"><div><p>EchoCue is built for practice, rehearsal and your own meetings. Many interviews, exams and workplaces restrict AI help — check the rules that apply to you and use it honestly.</p></div></div></div>
+      <div class="q" data-r><button aria-expanded="false">How fast is it?<span class="pm"></span></button><div class="a"><div><p>It's tuned for speed: local int8 Whisper, streamed tokens, and a live latency footer so you can see your own numbers. Switch to a smaller speech model (<code>STT_MODEL=tiny.en</code>) for more speed on slower PCs.</p></div></div></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="icon.png" alt="">EchoCue</a>
+    <span>Independent project. Not affiliated with or endorsed by NVIDIA. NVIDIA and NIM are trademarks of NVIDIA Corporation.</span>
+    <a href="https://github.com/NiksheyYadav/echocue" target="_blank" rel="noopener" style="color:var(--aq)">Source on GitHub ↗</a>
+  </div>
+</footer>
+
+<script>
+(()=>{
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+
+/* marquee */
+const words=['Mock interviews','Sales‑call practice','Language practice','Study sessions','Team stand‑ups','Presentations','Customer calls','Rehearsal'];
+$('#mq').innerHTML = [...words,...words].map(w=>`<span>${w}</span>`).join('');
+
+/* reveal on scroll */
+const io = new IntersectionObserver(es=>es.forEach(e=>{ if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)} }),{threshold:.12,rootMargin:'0px 0px -6% 0px'});
+$$('[data-r]').forEach(el=>io.observe(el));
+
+/* progress + parallax (lerped) */
+const bar=$('#progress'), blobs=$$('.blob');
+let sy=0, cy=0;
+const onS=()=>{sy=scrollY; const h=document.documentElement.scrollHeight-innerHeight; bar.style.transform=`scaleX(${h>0?sy/h:0})`};
+addEventListener('scroll',onS,{passive:true}); onS();
+
+/* cursor glow (lerped) */
+const glow=$('#glow'); let mx=innerWidth/2,my=innerHeight/2,gx=mx,gy=my;
+addEventListener('pointermove',e=>{mx=e.clientX;my=e.clientY},{passive:true});
+
+function tick(){
+  cy+=(sy-cy)*.08; gx+=(mx-gx)*.09; gy+=(my-gy)*.09;
+  if(!RM){
+    glow.style.transform=`translate(${gx}px,${gy}px)`;
+    blobs.forEach(b=>{b.style.transform=`translate3d(0,${cy*parseFloat(b.dataset.p||0)}px,0)`});
+  }
+  requestAnimationFrame(tick);
+}
+tick();
+
+/* card spotlight + tilt + magnetic buttons */
+$$('[data-glow]').forEach(c=>c.addEventListener('pointermove',e=>{const r=c.getBoundingClientRect();c.style.setProperty('--mx',(e.clientX-r.left)+'px');c.style.setProperty('--my',(e.clientY-r.top)+'px')}));
+if(!RM){
+  $$('[data-tilt]').forEach(c=>{
+    c.addEventListener('pointermove',e=>{const r=c.getBoundingClientRect();const x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;c.style.setProperty('--ry',(x*7)+'deg');c.style.setProperty('--rx',(-y*7)+'deg')});
+    c.addEventListener('pointerleave',()=>{c.style.setProperty('--rx','0deg');c.style.setProperty('--ry','0deg')});
+  });
+  $$('[data-mag]').forEach(b=>{
+    b.addEventListener('pointermove',e=>{const r=b.getBoundingClientRect();b.style.transform=`translate(${(e.clientX-r.left-r.width/2)*.18}px,${(e.clientY-r.top-r.height/2)*.28}px)`});
+    b.addEventListener('pointerleave',()=>{b.style.transform=''});
+  });
+}
+
+/* FAQ */
+$$('.q button').forEach(b=>b.addEventListener('click',()=>{
+  const q=b.parentElement, open=q.hasAttribute('data-open');
+  $$('.q[data-open]').forEach(o=>{o.removeAttribute('data-open');o.querySelector('button').setAttribute('aria-expanded','false')});
+  if(!open){q.setAttribute('data-open','');b.setAttribute('aria-expanded','true')}
+}));
+
+/* live demo */
+const wave=$('#dWave'); for(let i=0;i<46;i++){const s=document.createElement('i');s.style.animationDelay=(-Math.random()*1.1)+'s';s.style.animationDuration=(.7+Math.random()*.7)+'s';wave.appendChild(s)}
+const dot=$('#dDot'), st=$('#dSt'), heard=$('#dHeard'), ans=$('#dAns'), foot=$('#dFoot');
+const Q='Tell me about a time you resolved a conflict with a teammate.';
+const A=[['S','Two engineers disagreed on the API design right before a release.'],['T','Keep the launch on track without hurting the working relationship.'],['A','I set up a 15‑minute call, compared both options on latency and maintenance, and we agreed on a hybrid.'],['R','Shipped a day early and the pattern became our team standard.']];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const setSt=(s,c)=>{st.textContent=s;dot.classList.toggle('think',c==='think')};
+async function type(el,text,sp){for(const ch of text){el.textContent+=ch;await sleep(sp)}}
+async function demo(){
+  while(true){
+    heard.textContent='';ans.innerHTML='';foot.textContent='STT: --ms | TTFT: --ms | Total: --ms';
+    wave.classList.remove('idle');setSt('Listening');
+    await sleep(900);
+    const h=document.createElement('span');heard.append('Heard: ',h);await type(h,Q,28);
+    wave.classList.add('idle');await sleep(450);
+    foot.textContent='STT: 412ms | TTFT: -- | Total: --';setSt('Thinking','think');await sleep(520);
+    foot.textContent='STT: 412ms | TTFT: 338ms | Total: --';setSt('Thinking','think');
+    for(const [k,t] of A){
+      const li=document.createElement('li');li.innerHTML=`<b>${k}</b> — <span></span><i class="caret"></i>`;ans.appendChild(li);
+      const sp=li.querySelector('span');
+      for(const w of t.split(' ')){sp.textContent+=(sp.textContent?' ':'')+w;await sleep(55)}
+      li.querySelector('.caret').remove();await sleep(160);
+    }
+    foot.textContent='STT: 412ms | TTFT: 338ms | Total: 1612ms';setSt('Listening');wave.classList.remove('idle');
+    await sleep(5200);
+  }
+}
+if(RM){heard.textContent='Heard: '+Q;ans.innerHTML=A.map(([k,t])=>`<li><b>${k}</b> — ${t}</li>`).join('');foot.textContent='STT: 412ms | TTFT: 338ms | Total: 1612ms';wave.classList.add('idle')}
+else demo();
+})();
+</script>
+</body>
+</html>

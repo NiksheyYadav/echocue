@@ -1,0 +1,7 @@
+PyQt6
+pyaudiowpatch
+faster-whisper
+openai
+python-dotenv
+pynput
+numpy
