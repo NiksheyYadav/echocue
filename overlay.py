@@ -1,3 +1,6 @@
+import sys
+from pathlib import Path
+
 from PyQt6.QtCore import (
     QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer, QUrl, QVariantAnimation, pyqtSignal,
 )
@@ -5,11 +8,16 @@ from PyQt6.QtGui import (
     QBrush, QColor, QDesktopServices, QFont, QLinearGradient, QPainter, QPainterPath, QPen,
 )
 from PyQt6.QtWidgets import (
-    QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
+    QAbstractButton, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
     QSizeGrip, QSlider, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 NVIDIA_KEYS_URL = "https://build.nvidia.com/settings/api-keys"
+_BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+CHEVRON = (_BASE / "assets" / "chevron.png").as_posix()
+LLM_MODELS = ("meta/llama-3.1-8b-instruct", "meta/llama-3.3-70b-instruct")
+STT_MODELS = (("tiny.en", "Fastest"), ("base.en", "Balanced"), ("small.en", "Most accurate, slower"))
+DEVICES = (("auto", "Auto (GPU if available)"), ("gpu", "GPU (NVIDIA)"), ("cpu", "CPU"))
 MARGIN = 18  # transparent margin that holds the soft shadow
 RADIUS = 30
 QWIDGETSIZE_MAX = 16777215
@@ -51,6 +59,12 @@ QPushButton:checked {{ background: rgba(10,132,255,0.34); color: #64B5FF; }}
 QPushButton#primary {{ background: {BLUE}; color: #FFFFFF; }}
 QPushButton#primary:hover {{ background: #3395FF; }}
 QPushButton#primary:pressed {{ background: #0066CC; }}
+QComboBox {{ background: rgba(120,120,128,0.24); border: 1.5px solid transparent; border-radius: 14px; padding: 7px 34px 7px 12px; min-height: 20px; }}
+QComboBox:focus, QComboBox:on {{ border: 1.5px solid {BLUE}; }}
+QComboBox::drop-down {{ border: none; width: 30px; }}
+QComboBox::down-arrow {{ image: url({CHEVRON}); width: 14px; height: 14px; }}
+QComboBox QAbstractItemView {{ background: #2C2C2E; color: #FFFFFF; border: 1px solid rgba(255,255,255,0.12); border-radius: 12px;
+                               padding: 4px; outline: 0; selection-background-color: {BLUE}; }}
 QPushButton#round {{ border-radius: 15px; min-height: 30px; max-height: 30px; min-width: 30px; max-width: 30px; padding: 0; font-size: 14px; }}
 QLineEdit, QPlainTextEdit {{ background: rgba(120,120,128,0.24); border: 1.5px solid transparent; border-radius: 14px;
                             padding: 8px 12px; selection-background-color: {BLUE}; }}
@@ -150,7 +164,7 @@ class Overlay(QWidget):
     listen_toggled = pyqtSignal()
     ask_clicked = pyqtSignal()
     clear_clicked = pyqtSignal()
-    settings_saved = pyqtSignal(str, str)  # api_key, model
+    settings_saved = pyqtSignal(str, str, str, str)  # api_key, answer model, speech model, device
     quit_requested = pyqtSignal()
 
     def __init__(self):
@@ -243,19 +257,49 @@ class Overlay(QWidget):
         self.key_edit = QLineEdit()
         self.key_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.key_edit.setPlaceholderText("Your NVIDIA API key (nvapi-...)")
-        self.model_edit = QLineEdit()
-        self.model_edit.setPlaceholderText("Model, e.g. meta/llama-3.1-8b-instruct")
+        self.model_edit = QComboBox()  # answer (LLM) model: pick a preset or type any NVIDIA NIM model id
+        self.model_edit.setEditable(True)
+        self.model_edit.addItems(LLM_MODELS)
+        self.model_edit.lineEdit().setPlaceholderText("e.g. meta/llama-3.1-8b-instruct")
+        self.stt_combo = QComboBox()
+        for name, hint in STT_MODELS:
+            self.stt_combo.addItem(f"{name}  ·  {hint}", name)
+        self.dev_combo = QComboBox()
+        for key, label in DEVICES:
+            self.dev_combo.addItem(label, key)
         save = QPushButton("Save && use", objectName="primary")
-        save.clicked.connect(lambda: self.settings_saved.emit(self.key_edit.text().strip(), self.model_edit.text().strip()))
+        save.clicked.connect(
+            lambda: self.settings_saved.emit(
+                self.key_edit.text().strip(), self.model_edit.currentText().strip(),
+                self.stt_combo.currentData(), self.dev_combo.currentData(),
+            )
+        )
         self.key_state = QLabel("", objectName="caption")
         self.key_state.setStyleSheet("font-weight: 400; font-size: 11px;")
+
+        def cap(text):
+            return QLabel(text, objectName="caption")
+
+        sb.addWidget(cap("NVIDIA API KEY"))
+        sb.addWidget(self.key_edit)
+        sb.addWidget(cap("ANSWER MODEL (type any NVIDIA NIM model id)"))
+        sb.addWidget(self.model_edit)
         row = QHBoxLayout()
         row.setSpacing(8)
-        row.addWidget(self.model_edit, 1)
-        row.addWidget(save)
-        sb.addWidget(self.key_edit)
+        col1, col2 = QVBoxLayout(), QVBoxLayout()
+        col1.setSpacing(4)
+        col2.setSpacing(4)
+        col1.addWidget(cap("SPEECH MODEL"))
+        col1.addWidget(self.stt_combo)
+        col2.addWidget(cap("COMPUTE"))
+        col2.addWidget(self.dev_combo)
+        row.addLayout(col1, 1)
+        row.addLayout(col2, 1)
         sb.addLayout(row)
-        sb.addWidget(self.key_state)
+        foot_row = QHBoxLayout()
+        foot_row.addWidget(self.key_state, 1)
+        foot_row.addWidget(save)
+        sb.addLayout(foot_row)
         self.settings_box.setMaximumHeight(0)
         self.settings_box.hide()
         lay.addWidget(self.settings_box)
@@ -461,7 +505,21 @@ class Overlay(QWidget):
         self.auto.set_instant(on)
 
     def set_model(self, model: str):
-        self.model_edit.setText(model)
+        i = self.model_edit.findText(model)
+        if i >= 0:
+            self.model_edit.setCurrentIndex(i)
+        else:
+            self.model_edit.setCurrentText(model)
+
+    def set_stt_model(self, name: str):
+        i = self.stt_combo.findData(name)
+        if i >= 0:
+            self.stt_combo.setCurrentIndex(i)
+
+    def set_device(self, pref: str):
+        i = self.dev_combo.findData(pref)
+        if i >= 0:
+            self.dev_combo.setCurrentIndex(i)
 
     def set_key_state(self, text: str):
         self.key_state.setText(text)

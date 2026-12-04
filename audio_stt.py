@@ -1,12 +1,17 @@
 import ctypes
+import os
 import queue
+import sys
 import threading
 import time
 import uuid
 from collections import deque
+from pathlib import Path
 
 import numpy as np
 from PyQt6.QtCore import QThread, pyqtSignal
+
+from llm_client import SETTINGS_PATH
 
 TARGET_SR = 16000
 SILENCE_END_S = 0.45
@@ -102,15 +107,104 @@ def short_name(name: str, n: int = 30) -> str:
     return name if len(name) <= n else name[: n - 1] + "…"
 
 
+# ---------- GPU (NVIDIA CUDA) auto-detect with a safe CPU fallback ----------
+CUDA_DLLS = ("cublas64_12.dll", "cublasLt64_12.dll", "cudnn64_9.dll")
+GPU_FLAG = SETTINGS_PATH.parent / "gpu_trying.flag"  # present while a GPU start is in progress (crash guard)
+
+
+def cuda_dirs():
+    exe_dir = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+    return [exe_dir / "cuda", SETTINGS_PATH.parent / "cuda"]
+
+
+def add_cuda_paths():
+    for p in cuda_dirs():
+        if p.is_dir():
+            try:
+                os.add_dll_directory(str(p))
+            except (OSError, AttributeError):
+                pass
+            os.environ["PATH"] = str(p) + os.pathsep + os.environ.get("PATH", "")
+
+
+def cuda_libs_missing():
+    """Name of the first CUDA library that can't be loaded, or None if all are present."""
+    for dll in CUDA_DLLS:
+        try:
+            ctypes.WinDLL(dll, winmode=0)
+        except OSError:
+            return dll
+    return None
+
+
+def cuda_device_count() -> int:
+    try:
+        import ctranslate2
+        return int(ctranslate2.get_cuda_device_count())
+    except Exception:
+        return 0
+
+
+def pick_device(pref: str):
+    """-> (device, compute_type, note). pref: 'auto' | 'gpu' | 'cpu'. GPU is preferred whenever it is usable."""
+    if pref == "cpu":
+        return "cpu", "int8", ""
+    add_cuda_paths()
+    if cuda_device_count() < 1:
+        return "cpu", "int8", "No NVIDIA GPU found, using CPU" if pref == "gpu" else ""
+    missing = cuda_libs_missing()
+    if missing:
+        return "cpu", "int8", f"NVIDIA GPU found but {missing} is missing, using CPU"
+    if GPU_FLAG.exists() and pref != "gpu":
+        return "cpu", "int8", "GPU failed to start last time, using CPU (choose GPU in Settings to retry)"
+    try:
+        import ctranslate2
+        types = set(ctranslate2.get_supported_compute_types("cuda"))
+    except Exception:
+        types = set()
+    ct = next((t for t in ("float16", "int8_float16", "int8") if t in types), "float16")
+    return "cuda", ct, ""
+
+
+def _warm_up(model):
+    list(model.transcribe(np.zeros(TARGET_SR, np.float32), language="en", beam_size=1, vad_filter=False)[0])
+
+
+def load_model(name: str, pref: str = "auto"):
+    """Load faster-whisper on the best device. Returns (model, 'GPU'|'CPU', note). Never raises for GPU problems."""
+    from faster_whisper import WhisperModel
+
+    dev, ct, note = pick_device(pref)
+    if dev == "cuda":
+        try:
+            GPU_FLAG.parent.mkdir(parents=True, exist_ok=True)
+            GPU_FLAG.write_text("trying")  # if the process dies inside CUDA, next launch sees this and uses CPU
+            model = WhisperModel(name, device="cuda", compute_type=ct, cpu_threads=4)
+            _warm_up(model)  # cuBLAS/cuDNN usually load on first use, so fail here rather than mid-session
+            GPU_FLAG.unlink(missing_ok=True)
+            return model, "GPU", ""
+        except Exception as e:
+            GPU_FLAG.unlink(missing_ok=True)
+            note = f"GPU failed ({str(e)[:70]}), using CPU"
+    model = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=4)
+    _warm_up(model)
+    return model, "CPU", note
+
+
 class AudioSTT(QThread):
     transcript_ready = pyqtSignal(str, int)  # text, stt_ms
     status = pyqtSignal(str)                 # "ready" or a loading message
     source = pyqtSignal(str)                 # name of the device currently being heard
+    device_ready = pyqtSignal(str, str)      # "GPU"/"CPU", note (why we fell back, if we did)
     error = pyqtSignal(str)
 
-    def __init__(self, model_name="base.en", parent=None):
+    def __init__(self, model_name="base.en", device_pref="auto", parent=None):
         super().__init__(parent)
         self._model_name = model_name
+        self._device_pref = device_pref
+        self._model = None
+        self._reload = None
+        self._reload_lock = threading.Lock()
         self._running = True
         self._listening = threading.Event()
         self._listening.set()
@@ -127,6 +221,11 @@ class AudioSTT(QThread):
 
     def stop(self):
         self._running = False
+
+    def request_model(self, name: str, device_pref: str):
+        """Ask the audio thread to switch speech model / device (applied between chunks)."""
+        with self._reload_lock:
+            self._reload = (name, device_pref)
 
     # ---- device management: listen on EVERY output device, follow the one that is playing ----
     def _close_all(self):
@@ -193,22 +292,31 @@ class AudioSTT(QThread):
             self.error.emit(f"Missing dependency: {e}")
             return
         self._pyaudio = pyaudio
-        self.status.emit("Loading speech model (first run downloads ~150 MB)...")
-        try:
-            model = WhisperModel(self._model_name, device="cpu", compute_type="int8", cpu_threads=4)
-        except Exception as e:
-            self.error.emit(f"Could not load Whisper model: {e}")
+        if not self._load(self._model_name, self._device_pref):
             return
         try:
             self._open_all()
             self.status.emit("ready")
-            self._loop(model)
+            self._loop()
         except Exception as e:
             self.error.emit(f"Audio capture failed: {e}")
         finally:
             self._close_all()
 
-    def _loop(self, model):
+    def _load(self, name, pref) -> bool:
+        self.status.emit("Loading speech model (a new model downloads once, ~75-500 MB)...")
+        try:
+            self._model, label, note = load_model(name, pref)
+        except Exception as e:
+            self.error.emit(f"Could not load speech model '{name}': {e}")
+            return False
+        self._model_name, self._device_pref = name, pref
+        self.device_ready.emit(label, note)
+        return True
+
+    def _loop(self, model=None):
+        if model is not None:
+            self._model = model
         preroll: deque = deque(maxlen=PREROLL_CHUNKS)
         buf: list = []
         speaking = False
@@ -222,6 +330,21 @@ class AudioSTT(QThread):
 
         while self._running:
             now = time.monotonic()
+
+            # --- model / device switch requested from Settings ---
+            with self._reload_lock:
+                req, self._reload = self._reload, None
+            if req is not None:
+                if self._load(*req):
+                    self.status.emit("ready")
+                preroll.clear()
+                buf, speaking, silence, length = [], False, 0.0, 0.0
+                while True:  # drop audio that piled up while the model loaded
+                    try:
+                        self._q.get_nowait()
+                    except queue.Empty:
+                        break
+                continue
 
             # --- notice device changes (earphones plugged in, Bluetooth call mode, default switched) ---
             if now - last_poll >= POLL_S:
@@ -305,12 +428,12 @@ class AudioSTT(QThread):
                 audio = np.concatenate(buf) if buf else np.zeros(0, np.float32)
                 buf, speaking, silence, length = [], False, 0.0, 0.0
                 if voiced_len >= MIN_SPEECH_S and len(audio):
-                    self._transcribe(model, audio)
+                    self._transcribe(audio)
 
-    def _transcribe(self, model, audio: np.ndarray):
+    def _transcribe(self, audio: np.ndarray):
         try:
             t0 = time.perf_counter()
-            segs, _ = model.transcribe(
+            segs, _ = self._model.transcribe(
                 audio, language="en", beam_size=1, vad_filter=True,
                 condition_on_previous_text=False, without_timestamps=True,
             )

@@ -10,11 +10,12 @@ CONTEXT = "Candidate: backend engineer, 3 years Python/Go. Role: Senior Backend 
 SILENCE_WAIT_MS = 450
 
 
-def bench_stt(name: str) -> int:
-    from faster_whisper import WhisperModel
+def bench_stt(name: str, pref: str) -> int:
+    from audio_stt import load_model
 
-    print(f"Loading faster-whisper {name} (int8, cpu, 4 threads)...")
-    model = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=4)
+    print(f"Loading faster-whisper {name} (device preference: {pref})...")
+    model, label, note = load_model(name, pref)
+    print(f"Speech device in use: {label}" + (f"  ({note})" if note else ""))
     t = np.arange(3 * 16000) / 16000
     audio = (0.1 * np.sin(2 * np.pi * 220 * t) * (np.sin(2 * np.pi * 3 * t) > 0)).astype(np.float32)
 
@@ -47,7 +48,7 @@ def main():
     settings = load_settings()
     key = sys.argv[1] if len(sys.argv) > 1 else resolve_api_key(settings)
     model = resolve_model(settings)
-    stt_ms = bench_stt(resolve_stt_model(settings))
+    stt_ms = bench_stt(resolve_stt_model(settings), settings.get("device", "auto"))
     if not key:
         print("No API key: pass it as an argument, set NVIDIA_API_KEY, or save it in the app's Settings.")
         sys.exit(2)

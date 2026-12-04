@@ -19,3 +19,6 @@ Paste your own NVIDIA API key in the app (Setup button shows how to get one at h
 It is a visible, normal window. Use it for practice and your own meetings, and follow the rules of any interview, exam or workplace that restricts AI assistance.
 
 Independent project. Not affiliated with or endorsed by NVIDIA.
+
+## GPU
+Compute is Auto: an NVIDIA GPU is used for speech recognition when CUDA 12 and cuDNN 9 libraries are available (installed system-wide, or DLLs placed in a `cuda` folder next to `EchoCue.exe` or in `%APPDATA%\EchoCue\cuda`). Otherwise EchoCue runs on CPU and says why. Intel/AMD GPUs are not supported by the speech engine.

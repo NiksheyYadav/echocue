@@ -14,7 +14,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtGui import QAction, QIcon
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from audio_stt import AudioSTT
+from audio_stt import GPU_FLAG, AudioSTT
 from llm_client import (
     LLMWorker, load_settings, resolve_api_key, resolve_model, resolve_stt_model, save_settings,
 )
@@ -62,12 +62,16 @@ class Controller(QObject):
         self.buffer = ""
         self.listening = True
         self.source = ""
+        self.device_label = ""
+        self.note = ""
         self.worker = None
         self._old = []
 
         ov.set_context(self.settings.get("context", ""))
         ov.set_auto(self.settings.get("auto", True))
         ov.set_model(resolve_model(self.settings))
+        ov.set_stt_model(resolve_stt_model(self.settings))
+        ov.set_device(self.settings.get("device", "auto"))
         ov.set_answer(HELP)
         if resolve_api_key(self.settings):
             ov.set_key_state("API key saved. Paste a new one to replace it.")
@@ -80,7 +84,8 @@ class Controller(QObject):
         ov.clear_clicked.connect(self.clear)
         ov.settings_saved.connect(self.save_key)
 
-        self.stt = AudioSTT(resolve_stt_model(self.settings))
+        self.stt = AudioSTT(resolve_stt_model(self.settings), self.settings.get("device", "auto"))
+        self.stt.device_ready.connect(self.on_device)
         self.stt.transcript_ready.connect(self.on_transcript)
         self.stt.status.connect(self.on_stt_status)
         self.stt.source.connect(self.on_source)
@@ -92,9 +97,13 @@ class Controller(QObject):
     # ---- helpers ----
     def idle_status(self):
         if self.listening:
-            self.ov.set_status("Listening", self.source)
+            self.ov.set_status("Listening", " · ".join(p for p in (self.source, self.device_label) if p))
         else:
             self.ov.set_status("Paused")
+
+    def on_device(self, label, note):
+        self.device_label, self.note = label, note
+        self.idle_status()
 
     def on_source(self, name):
         self.source = name
@@ -118,7 +127,7 @@ class Controller(QObject):
     # ---- STT ----
     def on_stt_status(self, s):
         if s == "ready":
-            self.ov.set_heard("")
+            self.ov.set_heard(self.note, note=True)  # shows why we fell back to CPU, if we did
             self.idle_status()
         else:
             self.ov.set_status("Loading", "speech model")
@@ -191,15 +200,29 @@ class Controller(QObject):
         self.ov.set_answer(HELP)
         self.idle_status()
 
-    def save_key(self, key, model):
-        if key:
+    def save_key(self, key, model, stt_model, device):
+        if key:  # a blank key field keeps the saved key
             self.settings["api_key"] = key
         if model:
             self.settings["model"] = model
+        speech_changed = False
+        if stt_model and stt_model != resolve_stt_model(self.settings):
+            self.settings["stt_model"] = stt_model
+            speech_changed = True
+        if device and device != self.settings.get("device", "auto"):
+            self.settings["device"] = device
+            speech_changed = True
+        if device == "gpu":
+            GPU_FLAG.unlink(missing_ok=True)  # user explicitly asked to retry the GPU
+            speech_changed = True
         self.persist()
         self.ov.key_edit.clear()
-        self.ov.set_key_state("Saved. Using " + resolve_model(self.settings))
-        self.ov.set_answer("**Settings saved.** Play a question or press Ask Now.")
+        self.ov.set_key_state(f"Saved. Answers: {resolve_model(self.settings)}")
+        if speech_changed:
+            self.ov.set_answer("**Settings saved.** Switching the speech model... (a new model downloads once)")
+            self.stt.request_model(resolve_stt_model(self.settings), self.settings.get("device", "auto"))
+        else:
+            self.ov.set_answer("**Settings saved.** Play a question or press Ask Now.")
 
     def persist(self):
         self.settings["context"] = self.ov.context_text()
