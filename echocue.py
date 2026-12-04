@@ -1,8 +1,11 @@
 """Entry point for the packaged app: turns startup failures into a clear message instead of a cryptic traceback."""
+import multiprocessing
 import os
 import sys
 import traceback
 from pathlib import Path
+
+multiprocessing.freeze_support()  # frozen macOS/Windows apps re-run this script in every spawned child: stop that here
 
 from platform_util import IS_MAC, IS_WIN, config_dir
 
