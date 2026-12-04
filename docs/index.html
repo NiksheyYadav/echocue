@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EchoCue — hears them, writes your answer</title>
-<meta name="description" content="EchoCue listens to the other person on your calls and practice sessions and streams a ready-to-adapt answer onto a small on-screen overlay. Free desktop app for Windows 10/11.">
+<meta name="description" content="EchoCue listens to the other person on your calls and practice sessions and streams a ready-to-adapt answer onto a small on-screen overlay. Free desktop app for Windows, macOS and Linux.">
 <meta property="og:title" content="EchoCue — hears them, writes your answer">
-<meta property="og:description" content="Local speech-to-text. Streaming answers. A small overlay that stays where you can see it. Free for Windows.">
+<meta property="og:description" content="Local speech-to-text. Streaming answers. A small overlay that stays where you can see it. Free for Windows, macOS and Linux.">
 <meta name="theme-color" content="#06100f">
 <link rel="icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -151,6 +151,15 @@ code{font:500 .9em var(--mono);color:var(--aq);background:rgba(70,240,210,.08);p
 .req{display:flex;justify-content:center;flex-wrap:wrap;gap:10px 26px;margin-top:30px;font:500 13px var(--mono);color:var(--mu)}
 .warn{max-width:660px;margin:34px auto 0;text-align:left;font-size:14.5px;color:var(--mu);border-left:2px solid var(--am);padding:4px 0 4px 18px}
 .warn b{color:var(--tx)}
+.warn ol{margin:10px 0 12px;padding-left:20px}.warn li{margin:6px 0}
+.warn pre{margin:10px 0;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);font:500 13px var(--mono);color:var(--tx);overflow-x:auto}
+.ostabs{display:inline-flex;gap:6px;padding:5px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.04);margin:0 0 30px}
+.ostabs button{appearance:none;border:0;background:none;color:var(--mu);font:600 15px var(--body);padding:10px 20px;border-radius:999px;cursor:pointer;transition:background .25s,color .25s}
+.ostabs button em{font:600 10px var(--mono);font-style:normal;text-transform:uppercase;letter-spacing:.08em;color:var(--am);margin-left:6px}
+.ostabs button[aria-selected=true]{background:var(--tx);color:var(--ink)}
+.ostabs button[aria-selected=true] em{color:inherit;opacity:.65}
+.ospanel[hidden]{display:none}
+.btnrow{display:flex;justify-content:center;flex-wrap:wrap;gap:14px}
 
 /* faq */
 .faq{max-width:860px;margin-top:50px}
@@ -219,7 +228,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;
   <div class="rings"><b></b><b></b><b></b><b></b></div>
   <div class="wrap">
     <div>
-      <span class="pill" data-r><i></i>Free · Windows 10 / 11 · v1.2</span>
+      <span class="pill" data-r><i></i>Free · Windows · macOS · Linux · v1.3</span>
       <h1 data-r style="--d:.08s">Hears them.<br><span class="grad">Writes your answer.</span></h1>
       <p class="lead" data-r style="--d:.16s">EchoCue listens to the other person through your speakers, transcribes it on your own machine, and streams a ready‑to‑adapt answer onto a small overlay that stays right where you can see it.</p>
       <div class="cta" data-r style="--d:.24s">
@@ -271,7 +280,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;
     <h2 data-r style="--d:.06s">Three moves. Under a second of thinking for you.</h2>
     <p class="sub" data-r style="--d:.12s">No browser extension, no meeting bot, nobody to invite. EchoCue runs on your PC and listens to whatever your speakers play.</p>
     <div class="steps">
-      <div class="card" data-r data-glow style="--d:.05s"><div class="num">01</div><h3>It listens</h3><p>Captures system audio with Windows loopback and spots when someone starts and stops talking.</p></div>
+      <div class="card" data-r data-glow style="--d:.05s"><div class="num">01</div><h3>It listens</h3><p>Captures what your computer plays (loopback audio) and spots when someone starts and stops talking.</p></div>
       <div class="card" data-r data-glow style="--d:.15s"><div class="num">02</div><h3>It transcribes — locally</h3><p>Whisper runs on your CPU. Your audio never leaves your computer; only the short text is sent for the answer.</p></div>
       <div class="card" data-r data-glow style="--d:.25s"><div class="num">03</div><h3>It writes</h3><p>An NVIDIA NIM model streams a tight answer using STAR, Present‑Past‑Future, or clean code with complexity.</p></div>
     </div>
@@ -320,12 +329,50 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;
 <section id="download" style="padding-top:20px">
   <div class="wrap">
     <div class="dl" data-r>
-      <p class="eyebrow">Free for Windows</p>
+      <p class="eyebrow">Free for Windows, macOS and Linux</p>
       <h2>Ready when the next question lands.</h2>
-      <p class="sub">Unzip, run <code>EchoCue.exe</code>, paste your key. That's the whole install.</p>
-      <a class="btn" data-dl data-mag href="https://github.com/NiksheyYadav/echocue/releases/latest/download/EchoCue-Windows.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>Download EchoCue · ~130 MB</a>
-      <div class="req"><span>Windows 10 / 11 (64‑bit)</span><span>~4 GB RAM</span><span>Internet for answers</span><span>First run downloads a ~150 MB speech model</span></div>
-      <div class="warn"><b>Heads‑up:</b> the app isn't code‑signed yet, so Windows SmartScreen may say "Windows protected your PC". Click <b>More info → Run anyway</b>. Some antivirus tools are cautious about new unsigned apps; you can inspect the source on GitHub.</div>
+      <p class="sub">Download, open, paste your key. That's the whole install.</p>
+      <div class="ostabs" role="tablist" aria-label="Choose your system">
+        <button role="tab" data-os="win" aria-selected="true">Windows</button>
+        <button role="tab" data-os="mac" aria-selected="false">macOS <em>beta</em></button>
+        <button role="tab" data-os="linux" aria-selected="false">Linux <em>beta</em></button>
+      </div>
+
+      <div class="ospanel" data-panel="win">
+        <a class="btn" data-dl data-mag href="https://github.com/NiksheyYadav/echocue/releases/latest/download/EchoCue-Windows.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>Download for Windows · ~130 MB</a>
+        <div class="req"><span>Windows 10 / 11 (64‑bit)</span><span>~4 GB RAM</span><span>Internet for answers</span><span>First run downloads a ~150 MB speech model</span></div>
+        <div class="warn"><b>Heads‑up:</b> the app isn't code‑signed yet, so Windows SmartScreen may say "Windows protected your PC". Click <b>More info → Run anyway</b>. Some antivirus tools are cautious about new unsigned apps; you can inspect the source on GitHub.</div>
+      </div>
+
+      <div class="ospanel" data-panel="mac" hidden>
+        <div class="btnrow">
+          <a class="btn" data-dl href="https://github.com/NiksheyYadav/echocue/releases/latest/download/EchoCue-macOS-arm64.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>Apple Silicon (M1 – M4)</a>
+          <a class="btn ghost" data-dl href="https://github.com/NiksheyYadav/echocue/releases/latest/download/EchoCue-macOS-x64.zip">Intel Mac</a>
+        </div>
+        <div class="req"><span>Beta · built and checked in CI, not yet tested on many real Macs</span><span>Needs the free BlackHole audio driver</span></div>
+        <div class="warn"><b>Setup (about 3 minutes):</b>
+          <ol>
+            <li>macOS won't let an app record system audio directly, so install <b>BlackHole 2ch</b> (<code>brew install blackhole-2ch</code> or from existential.audio/blackhole).</li>
+            <li>Open <b>Audio MIDI Setup → + → Create Multi‑Output Device</b>, tick your speakers (or headphones) and BlackHole 2ch, then choose it as your sound output. You still hear everything.</li>
+            <li>Unzip, drag <b>EchoCue.app</b> to Applications. It isn't notarized yet: open <b>System Settings → Privacy &amp; Security → Open Anyway</b>, or run <code>xattr -dr com.apple.quarantine /Applications/EchoCue.app</code> once.</li>
+            <li>Allow microphone access when asked. It's only used to read the BlackHole input; EchoCue never listens to your mic.</li>
+          </ol>
+          Global hotkeys are off on macOS for now; use the buttons or the menu‑bar icon. Speech runs on the CPU.
+        </div>
+      </div>
+
+      <div class="ospanel" data-panel="linux" hidden>
+        <div class="btnrow">
+          <a class="btn" data-dl href="https://github.com/NiksheyYadav/echocue/releases/latest/download/EchoCue-Linux-x64.tar.gz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>Linux x86‑64</a>
+          <a class="btn ghost" data-dl href="https://github.com/NiksheyYadav/echocue/releases/latest/download/EchoCue-Linux-arm64.tar.gz">Linux ARM64</a>
+        </div>
+        <div class="req"><span>Beta · checked in CI and on one PulseAudio system</span><span>PulseAudio or PipeWire</span><span>glibc 2.35+ (Ubuntu 22.04 or newer)</span></div>
+        <div class="warn"><b>Install:</b>
+          <pre>tar xzf EchoCue-Linux-x64.tar.gz
+./EchoCue/install.sh      # adds EchoCue to your app menu</pre>
+          EchoCue records the "monitor" of your sound output, so it hears whatever plays, speakers or headphones. On Debian/Ubuntu you may need <code>sudo apt install libxcb-cursor0 libpulse0</code>. Global hotkeys work on X11 only; on Wayland use the on‑screen buttons.
+        </div>
+      </div>
     </div>
   </div>
 </section>
@@ -335,7 +382,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;
     <p class="eyebrow" data-r>FAQ</p>
     <h2 data-r style="--d:.06s">Good questions.</h2>
     <div class="faq" id="faq-list">
-      <div class="q" data-r><button aria-expanded="false">Does it work on Mac or Linux?<span class="pm"></span></button><div class="a"><div><p>Not yet. EchoCue relies on Windows WASAPI loopback audio, so it's Windows 10/11 only for now.</p></div></div></div>
+      <div class="q" data-r><button aria-expanded="false">Does it work on Mac or Linux?<span class="pm"></span></button><div class="a"><div><p>Yes, as a beta. Windows is the most tested. The macOS and Linux builds are built and checked automatically on GitHub, and the Linux audio capture was tested end to end on one PulseAudio system, but they haven't had much time on real machines yet. On macOS you install the free BlackHole driver once, because macOS doesn't let apps record system audio directly (setup steps are in the download section). On Linux it records the monitor of your PulseAudio or PipeWire output. If something doesn't work, please open an issue on GitHub with what you see.</p></div></div></div>
       <div class="q" data-r><button aria-expanded="false">Is it really free?<span class="pm"></span></button><div class="a"><div><p>EchoCue is free. The answers come from NVIDIA's hosted API using your own key; NVIDIA's current free tier and limits are on build.nvidia.com and may change.</p></div></div></div>
       <div class="q" data-r><button aria-expanded="false">What leaves my computer?<span class="pm"></span></button><div class="a"><div><p>Audio is transcribed on your PC and never uploaded. Only the last ~600 characters of transcript plus the context you typed are sent to NVIDIA to generate an answer.</p></div></div></div>
       <div class="q" data-r><button aria-expanded="false">Does it work with earphones or a Bluetooth headset?<span class="pm"></span></button><div class="a"><div><p>Yes. EchoCue listens on every playback device and follows the one that's actually playing sound. If you plug in earphones, connect Bluetooth, or your meeting app switches to a headset's call mode, it reconnects within a couple of seconds. The overlay shows which device it's hearing. It doesn't record your microphone, only what plays on your PC.</p></div></div></div>
@@ -455,6 +502,36 @@ async function demo(){
 }
 if(RM){heard.textContent='Heard: '+Q;ans.innerHTML=A.map(([k,t])=>`<li><b>${k}</b> — ${t}</li>`).join('');foot.textContent='STT: 412ms | TTFT: 338ms | Total: 1612ms';wave.classList.add('idle')}
 else demo();
+})();
+</script>
+<script>
+/* Download tabs: pick the visitor's OS, let them switch, and point the hero buttons at the right file. */
+(function(){
+  var REL='https://github.com/NiksheyYadav/echocue/releases/latest/download/';
+  var FILES={win:'EchoCue-Windows.zip',mac:'EchoCue-macOS-arm64.zip',linux:'EchoCue-Linux-x64.tar.gz'};
+  var LABEL={win:'Download for Windows',mac:'Download for macOS (beta)',linux:'Download for Linux (beta)'};
+  var tabs=[].slice.call(document.querySelectorAll('.ostabs [data-os]'));
+  var panels=[].slice.call(document.querySelectorAll('.ospanel'));
+  if(!tabs.length)return;
+  function detect(){
+    var ua=(navigator.userAgent||'').toLowerCase(), p=((navigator.userAgentData&&navigator.userAgentData.platform)||navigator.platform||'').toLowerCase();
+    if(/android|iphone|ipad/.test(ua))return 'win';
+    if(/mac/.test(p)||/mac os/.test(ua))return 'mac';
+    if(/linux|x11|cros/.test(p)||/linux|x11/.test(ua))return 'linux';
+    return 'win';
+  }
+  function show(os){
+    tabs.forEach(function(t){t.setAttribute('aria-selected',t.dataset.os===os?'true':'false')});
+    panels.forEach(function(p){p.hidden=p.dataset.panel!==os});
+  }
+  tabs.forEach(function(t){t.addEventListener('click',function(){show(t.dataset.os)})});
+  var os=detect(); show(os);
+  /* Mac visitors: Apple Silicon vs Intel can't be told apart reliably, so the hero button goes to the download section. */
+  [].slice.call(document.querySelectorAll('a[data-dl][href$="EchoCue-Windows.zip"]')).forEach(function(a){
+    if(a.closest('.ospanel'))return;
+    if(os==='mac'){a.href='#download';a.lastChild.nodeType===3?a.lastChild.textContent=LABEL.mac:0}
+    else if(os==='linux'){a.href=REL+FILES.linux;a.lastChild.nodeType===3?a.lastChild.textContent=LABEL.linux:0}
+  });
 })();
 </script>
 </body>
