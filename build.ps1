@@ -12,7 +12,7 @@ $mode = if ($Console) { "--console" } else { "--noconsole" }
   --collect-all av --collect-all pyaudiowpatch `
   --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 `
   --exclude-module gradio --exclude-module matplotlib --exclude-module tkinter `
-  main.py
+  echocue.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 
 if (-not $Console) {
@@ -22,3 +22,4 @@ if (-not $Console) {
   Compress-Archive -Path dist\EchoCue -DestinationPath $zip
   "{0}  ({1:N0} MB)" -f $zip, ((Get-Item $zip).Length / 1MB)
 }
+
