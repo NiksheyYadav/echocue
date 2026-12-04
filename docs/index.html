@@ -170,6 +170,17 @@ code{font:500 .9em var(--mono);color:var(--aq);background:rgba(70,240,210,.08);p
 footer{padding:60px 0 50px;border-top:1px solid var(--line);color:var(--mu);font-size:14px;position:relative;z-index:2}
 footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:center}
 
+/* watch */
+.watch{padding-top:110px}
+.player{position:relative;margin-top:56px;border-radius:30px;padding:14px;border:1px solid var(--line);background:linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.015));
+ box-shadow:0 60px 140px -50px rgba(0,0,0,.9),0 0 120px -40px rgba(70,240,210,.3)}
+.player video{display:block;width:100%;aspect-ratio:16/9;border-radius:20px;background:#030807;object-fit:cover}
+.langs{display:inline-flex;gap:4px;padding:5px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.04);margin-bottom:22px}
+.langs button{all:unset;cursor:pointer;padding:9px 22px;border-radius:999px;font:600 15px var(--body);color:var(--mu);transition:color .3s,background .4s}
+.langs button[aria-pressed="true"]{background:var(--am);color:#1a1000}
+.langs button:focus-visible{outline:2px solid var(--aq);outline-offset:2px}
+.watch-note{margin-top:18px;font:500 13px var(--mono);color:var(--mu)}
+
 /* reveal */
 [data-r]{opacity:0;transform:translateY(34px);filter:blur(8px);transition:opacity 1s cubic-bezier(.2,.8,.2,1),transform 1s cubic-bezier(.2,.8,.2,1),filter 1s;transition-delay:var(--d,0s)}
 [data-r].in{opacity:1;transform:none;filter:none}
@@ -197,7 +208,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;
 
 <nav>
   <a class="brand" href="#top"><img src="icon.png" alt="">EchoCue</a>
-  <div class="links"><a href="#how">How it works</a><a href="#features">Features</a><a href="#setup">API key</a><a href="#faq">FAQ</a></div>
+  <div class="links"><a href="#watch">Watch</a><a href="#how">How it works</a><a href="#features">Features</a><a href="#setup">API key</a><a href="#faq">FAQ</a></div>
   <a class="btn sm" data-dl href="https://github.com/NiksheyYadav/echocue/releases/latest/download/EchoCue-Windows.zip">Download</a>
 </nav>
 
@@ -232,6 +243,27 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;
 </header>
 
 <div class="marq" aria-hidden="true"><div id="mq"></div></div>
+
+<section id="watch" class="watch">
+  <div class="wrap">
+    <p class="eyebrow" data-r>Watch</p>
+    <h2 data-r style="--d:.06s">See it in under a minute.</h2>
+    <p class="sub" data-r style="--d:.12s">The real app with a sample question: it hears, understands, and writes.</p>
+    <div data-r style="margin-top:34px;--d:.16s">
+      <div class="langs" role="group" aria-label="Video language">
+        <button type="button" data-lang="en" aria-pressed="true">English</button>
+        <button type="button" data-lang="hi" aria-pressed="false">हिन्दी</button>
+      </div>
+    </div>
+    <div class="player" data-r style="--d:.2s">
+      <video id="launch-video" controls playsinline preload="metadata" poster="video/poster-en.png">
+        <source src="video/EchoCue-launch-en.mp4" type="video/mp4">
+        <track id="launch-track" kind="captions" srclang="en" label="English" src="video/EchoCue-launch-en.vtt" default>
+      </video>
+    </div>
+    <p class="watch-note">Footage is the real app. Voiceover generated with ElevenLabs.</p>
+  </div>
+</section>
 
 <section id="how">
   <div class="wrap">
@@ -369,6 +401,22 @@ if(!RM){
     b.addEventListener('pointermove',e=>{const r=b.getBoundingClientRect();b.style.transform=`translate(${(e.clientX-r.left-r.width/2)*.18}px,${(e.clientY-r.top-r.height/2)*.28}px)`});
     b.addEventListener('pointerleave',()=>{b.style.transform=''});
   });
+}
+
+/* launch video: English / Hindi */
+const vid=$('#launch-video');
+if(vid){
+  const meta={en:{src:'video/EchoCue-launch-en.mp4',vtt:'video/EchoCue-launch-en.vtt',poster:'video/poster-en.png',label:'English'},
+              hi:{src:'video/EchoCue-launch-hi.mp4',vtt:'video/EchoCue-launch-hi.vtt',poster:'video/poster-hi.png',label:'हिन्दी'}};
+  $$('.langs button').forEach(b=>b.addEventListener('click',()=>{
+    const l=b.dataset.lang, m=meta[l]; if(b.getAttribute('aria-pressed')==='true') return;
+    $$('.langs button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+    const wasPlaying=!vid.paused;
+    vid.pause();
+    vid.innerHTML='<source src="'+m.src+'" type="video/mp4"><track id="launch-track" kind="captions" srclang="'+l+'" label="'+m.label+'" src="'+m.vtt+'" default>';
+    vid.poster=m.poster; vid.load();
+    if(wasPlaying) vid.play().catch(()=>{});
+  }));
 }
 
 /* FAQ */
