@@ -8,12 +8,14 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from PyQt6.QtCore import QThread, pyqtSignal
 
+from platform_util import config_dir
+
 APP_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
 load_dotenv(APP_DIR / ".env")
 
 BASE_URL = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1")
 DEFAULT_MODEL = "meta/llama-3.1-8b-instruct"
-SETTINGS_PATH = Path(os.getenv("APPDATA", str(Path.home()))) / "EchoCue" / "settings.json"
+SETTINGS_PATH = config_dir() / "settings.json"
 
 SYSTEM_PROMPT = """You are a real-time interview practice coach. Write model answers in first person ('I') so the user can study, rehearse and adapt them naturally.
 Meeting/Candidate Context: {meeting_context}

@@ -10,7 +10,9 @@ os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from platform_util import IS_MAC
+
+from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QIcon
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
@@ -20,14 +22,26 @@ from llm_client import (
 )
 from overlay import Overlay
 
+def hotkeys_enabled() -> bool:
+    """Global hotkeys everywhere except macOS, where they need Input Monitoring permission and have crashed some
+    builds. On macOS use the tray icon and the on-screen buttons, or set ECHOCUE_HOTKEYS=1 to try them."""
+    if IS_MAC:
+        return os.environ.get("ECHOCUE_HOTKEYS") == "1"
+    return os.environ.get("ECHOCUE_HOTKEYS") != "0"
+
+
 HELP = (
     "**EchoCue**\n\n"
     "Listens to the other person through your speakers (meeting, call, practice audio). "
     "It is transcribed locally and an answer streams here.\n\n"
-    "- `Ctrl+Shift+Space` pause/resume listening\n"
-    "- `Ctrl+Shift+H` show/hide overlay\n"
-    "- `Ctrl+Shift+A` generate answer now\n"
-    "- `Ctrl+Shift+X` clear"
+    + (
+        "- `Ctrl+Shift+Space` pause/resume listening\n"
+        "- `Ctrl+Shift+H` show/hide overlay\n"
+        "- `Ctrl+Shift+A` generate answer now\n"
+        "- `Ctrl+Shift+X` clear"
+        if hotkeys_enabled()
+        else "- Use the buttons below, or the EchoCue icon in the menu bar, to pause, hide and clear."
+    )
 )
 
 
@@ -38,19 +52,28 @@ class Hotkeys(QObject):
     clear = pyqtSignal()
 
     def start(self):
-        from pynput import keyboard
+        self._l = None
+        if not hotkeys_enabled():
+            return
+        try:  # pynput can't hook the keyboard on Wayland or without permission: keep running without hotkeys
+            from pynput import keyboard
 
-        self._l = keyboard.GlobalHotKeys({
-            "<ctrl>+<shift>+<space>": self.toggle_listen.emit,
-            "<ctrl>+<shift>+h": self.toggle_overlay.emit,
-            "<ctrl>+<shift>+a": self.ask.emit,
-            "<ctrl>+<shift>+x": self.clear.emit,
-        })
-        self._l.start()
+            self._l = keyboard.GlobalHotKeys({
+                "<ctrl>+<shift>+<space>": self.toggle_listen.emit,
+                "<ctrl>+<shift>+h": self.toggle_overlay.emit,
+                "<ctrl>+<shift>+a": self.ask.emit,
+                "<ctrl>+<shift>+x": self.clear.emit,
+            })
+            self._l.start()
+        except Exception:
+            self._l = None
 
     def stop(self):
         if getattr(self, "_l", None):
-            self._l.stop()
+            try:
+                self._l.stop()
+            except Exception:
+                pass
 
 
 class Controller(QObject):
@@ -246,6 +269,60 @@ def resource_path(rel: str) -> str:
     return str(base / rel)
 
 
+def selftest() -> int:
+    """Used by CI on the packaged app: build the UI offscreen, check the audio library, run the speech engine once."""
+    out = os.environ.get("ECHOCUE_SELFTEST_OUT")
+
+    def say(msg):
+        print(msg, flush=True)
+        if out:
+            with open(out, "a", encoding="utf-8") as f:
+                f.write(msg + "\n")
+
+    try:
+        import numpy as np
+
+        app = QApplication(sys.argv)
+        ov = Overlay()
+        ov.show()
+        app.processEvents()
+        say("ui: ok")
+
+        from audio_backends import NoLoopbackError, make_backend
+
+        be = make_backend(lambda i, d: None)
+        be.check()
+        say("audio library: ok")
+        try:
+            be.open()
+            say("audio sources: " + ", ".join(s["name"] for s in be.sources.values()))
+        except NoLoopbackError as e:
+            say("audio sources: none found (" + str(e).splitlines()[0] + ")")  # expected on a CI machine
+        finally:
+            be.close()
+        try:
+            from pynput import keyboard  # noqa: F401
+            say("hotkey library: ok")
+        except Exception as e:
+            say(f"hotkey library: unavailable here ({type(e).__name__})")
+
+        from audio_stt import TARGET_SR, load_model
+
+        model, label, _ = load_model("tiny.en", "cpu")
+        list(model.transcribe(np.zeros(TARGET_SR * 2, np.float32), language="en", beam_size=1)[0])
+        say(f"speech engine: ok ({label})")
+        import av  # noqa: F401
+        import onnxruntime  # noqa: F401
+        say("SELFTEST OK")
+        return 0
+    except Exception as e:
+        import traceback
+
+        say("SELFTEST FAILED: " + repr(e))
+        say(traceback.format_exc())
+        return 1
+
+
 def main():
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
@@ -253,6 +330,8 @@ def main():
     icon = QIcon(resource_path("assets/icon.png"))
     app.setWindowIcon(icon)
     ov = Overlay()
+    if IS_MAC:  # Qt "Tool" windows vanish on macOS when the app isn't frontmost; the overlay must stay visible
+        ov.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
     ctl = Controller(ov)
 
     hk = Hotkeys()

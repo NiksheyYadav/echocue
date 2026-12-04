@@ -1,0 +1,107 @@
+name: Build EchoCue
+
+# Push a tag like v1.3.0 to build every platform and publish a GitHub release.
+# "Run workflow" (workflow_dispatch) builds everything and keeps the files as downloadable artifacts only.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows,        os: windows-latest,  asset: EchoCue-Windows.zip }
+          - { name: macOS-arm64,    os: macos-latest,    asset: EchoCue-macOS-arm64.zip }
+          - { name: macOS-intel,    os: macos-15-intel,  asset: EchoCue-macOS-x64.zip }
+          - { name: Linux-x64,      os: ubuntu-22.04,    asset: EchoCue-Linux-x64.tar.gz }
+          - { name: Linux-arm64,    os: ubuntu-22.04-arm, asset: EchoCue-Linux-arm64.tar.gz }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Linux system libraries and a throw-away sound server
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 pulseaudio pulseaudio-utils libxcb-cursor0 libxkbcommon-x11-0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-shape0 \
+            libegl1 libgl1 libfontconfig1 libdbus-1-3
+          pulseaudio --start --exit-idle-time=-1 || true
+          sleep 2
+          pactl load-module module-null-sink sink_name=echocue_test || true
+          pactl list short sources || true
+
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller pefile
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Build (macOS / Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: ./build.sh
+
+      - name: Self-test the packaged app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:ECHOCUE_SELFTEST_OUT = "$PWD\selftest.txt"
+          $p = Start-Process -FilePath "dist\EchoCue\EchoCue.exe" -ArgumentList "--selftest" -Wait -PassThru
+          Get-Content selftest.txt
+          if ($p.ExitCode -ne 0 -or -not (Select-String -Path selftest.txt -Pattern "SELFTEST OK" -Quiet)) { throw "self-test failed" }
+
+      - name: Self-test the packaged app (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: dist/EchoCue.app/Contents/MacOS/EchoCue --selftest | tee selftest.txt && grep -q "SELFTEST OK" selftest.txt
+
+      - name: Self-test the packaged app (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          dist/EchoCue/EchoCue --selftest | tee selftest.txt
+          grep -q "SELFTEST OK" selftest.txt
+          grep -q "audio sources: .*[Mm]onitor" selftest.txt   # the null sink's monitor must be found
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          ls -la assets
+          gh release create "$TAG" assets/* --repo "$REPO" --title "EchoCue ${TAG#v}" \
+            --notes "Windows 10/11, macOS (Apple Silicon and Intel) and Linux (x64 and arm64). macOS and Linux builds are beta: see the download page for setup (macOS needs the free BlackHole audio driver; Linux needs PulseAudio or PipeWire)."

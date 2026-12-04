@@ -4,89 +4,25 @@ import queue
 import sys
 import threading
 import time
-import uuid
 from collections import deque
 from pathlib import Path
 
 import numpy as np
 from PyQt6.QtCore import QThread, pyqtSignal
 
+from audio_backends import CHUNK_S, NoLoopbackError, make_backend
 from llm_client import SETTINGS_PATH
+from platform_util import IS_LINUX, IS_MAC, IS_WIN
 
 TARGET_SR = 16000
 SILENCE_END_S = 0.45
 MAX_SPEECH_S = 8.0
 MIN_SPEECH_S = 0.35
-CHUNK_S = 0.03
 PREROLL_CHUNKS = 9
 LOUD_RMS = 0.01           # a device counts as "playing sound" above this level
 HANDOFF_S = 1.0           # switch source only after the current one was quiet this long
 POLL_S = 1.0              # how often to check for default-device changes
 DEFER_REINIT_S = 2.5      # max time a reconnect waits for the speaker to stop talking
-
-
-# ---------- Windows Core Audio: which devices are the defaults right now? ----------
-class _GUID(ctypes.Structure):
-    _fields_ = [("a", ctypes.c_uint32), ("b", ctypes.c_uint16), ("c", ctypes.c_uint16), ("d", ctypes.c_ubyte * 8)]
-
-
-def _guid(s: str) -> _GUID:
-    u = uuid.UUID(s)
-    return _GUID(u.time_low, u.time_mid, u.time_hi_version, (ctypes.c_ubyte * 8)(*u.bytes[8:]))
-
-
-_CLSID_ENUM = _guid("BCDE0395-E52F-467C-8E3D-C4579291692E")
-_IID_ENUM = _guid("A95664D2-9614-4F35-A746-DE8DB63617E6")
-_com_ready = threading.local()
-
-
-def _vcall(obj, idx, argtypes, *args):
-    vtbl = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
-    fn = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(vtbl[idx])
-    return fn(obj, *args)
-
-
-def default_endpoint_ids():
-    """IDs of the default playback device (console) and default communications device.
-    Returns None if Core Audio can't be queried. Cheap enough to poll every second."""
-    try:
-        ole32 = ctypes.windll.ole32
-        if not getattr(_com_ready, "ok", False):
-            ole32.CoInitializeEx(None, 0)
-            _com_ready.ok = True
-        ole32.CoCreateInstance.argtypes = [
-            ctypes.POINTER(_GUID), ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(_GUID),
-            ctypes.POINTER(ctypes.c_void_p),
-        ]
-        ole32.CoCreateInstance.restype = ctypes.c_long
-        ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
-        enum = ctypes.c_void_p()
-        if ole32.CoCreateInstance(ctypes.byref(_CLSID_ENUM), None, 23, ctypes.byref(_IID_ENUM), ctypes.byref(enum)) != 0:
-            return None
-        ids = []
-        try:
-            for role in (0, 2):  # eConsole, eCommunications
-                dev = ctypes.c_void_p()
-                hr = _vcall(enum, 4, (ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)), 0, role, ctypes.byref(dev))
-                if hr != 0 or not dev:
-                    ids.append(None)
-                    continue
-                try:
-                    pid = ctypes.c_void_p()
-                    hr = _vcall(dev, 5, (ctypes.POINTER(ctypes.c_void_p),), ctypes.byref(pid))
-                    if hr == 0 and pid.value:
-                        ids.append(ctypes.wstring_at(pid.value))
-                        ole32.CoTaskMemFree(pid)
-                    else:
-                        ids.append(None)
-                finally:
-                    _vcall(dev, 2, ())
-        finally:
-            _vcall(enum, 2, ())
-        return tuple(ids)
-    except Exception:
-        return None
-
 
 # ---------- audio helpers ----------
 def to_16k_mono(raw: bytes, channels: int, sr: int) -> np.ndarray:
@@ -108,7 +44,10 @@ def short_name(name: str, n: int = 30) -> str:
 
 
 # ---------- GPU (NVIDIA CUDA) auto-detect with a safe CPU fallback ----------
-CUDA_DLLS = ("cublas64_12.dll", "cublasLt64_12.dll", "cudnn64_9.dll")
+if IS_WIN:
+    CUDA_DLLS = ("cublas64_12.dll", "cublasLt64_12.dll", "cudnn64_9.dll")
+else:
+    CUDA_DLLS = ("libcublas.so.12", "libcublasLt.so.12", "libcudnn.so.9")
 GPU_FLAG = SETTINGS_PATH.parent / "gpu_trying.flag"  # present while a GPU start is in progress (crash guard)
 
 
@@ -131,7 +70,18 @@ def cuda_libs_missing():
     """Name of the first CUDA library that can't be loaded, or None if all are present."""
     for dll in CUDA_DLLS:
         try:
-            ctypes.WinDLL(dll, winmode=0)
+            if IS_WIN:
+                ctypes.WinDLL(dll, winmode=0)
+            else:
+                try:
+                    ctypes.CDLL(dll)
+                except OSError:  # not on the loader path: look in EchoCue's own cuda folders
+                    for d in cuda_dirs():
+                        if (d / dll).exists():
+                            ctypes.CDLL(str(d / dll))
+                            break
+                    else:
+                        raise
         except OSError:
             return dll
     return None
@@ -147,7 +97,7 @@ def cuda_device_count() -> int:
 
 def pick_device(pref: str):
     """-> (device, compute_type, note). pref: 'auto' | 'gpu' | 'cpu'. GPU is preferred whenever it is usable."""
-    if pref == "cpu":
+    if pref == "cpu" or IS_MAC:  # macOS has no CUDA: always CPU (Apple Silicon is fast enough for base.en)
         return "cpu", "int8", ""
     add_cuda_paths()
     if cuda_device_count() < 1:
@@ -208,10 +158,9 @@ class AudioSTT(QThread):
         self._running = True
         self._listening = threading.Event()
         self._listening.set()
-        self._pa = None
-        self._pyaudio = None
-        self._src = {}
         self._q: queue.Queue = queue.Queue()
+        self._be = make_backend(lambda idx, data: self._q.put((idx, data)))
+        self._src = self._be.sources
 
     def set_listening(self, on: bool):
         if on:
@@ -229,45 +178,15 @@ class AudioSTT(QThread):
 
     # ---- device management: listen on EVERY output device, follow the one that is playing ----
     def _close_all(self):
-        for s in self._src.values():
-            try:
-                s["stream"].stop_stream()
-                s["stream"].close()
-            except Exception:
-                pass
-        self._src = {}
-        if self._pa is not None:
-            try:
-                self._pa.terminate()  # lets PortAudio rediscover newly plugged devices next time
-            except Exception:
-                pass
-            self._pa = None
+        self._be.close()
+        self._src = self._be.sources
 
     def _open_all(self):
-        self._close_all()
-        pyaudio = self._pyaudio
-        pa = pyaudio.PyAudio()
-        self._pa = pa
-        for dev in list(pa.get_loopback_device_info_generator()):
-            try:
-                ch, sr, idx = int(dev["maxInputChannels"]), int(dev["defaultSampleRate"]), int(dev["index"])
-                if ch < 1:
-                    continue
-
-                def cb(in_data, frame_count, time_info, status_flags, _idx=idx):
-                    self._q.put((_idx, in_data))
-                    return (None, pyaudio.paContinue)
-
-                stream = pa.open(
-                    format=pyaudio.paInt16, channels=ch, rate=sr, input=True, input_device_index=idx,
-                    frames_per_buffer=int(sr * CHUNK_S), stream_callback=cb,
-                )
-                stream.start_stream()
-                self._src[idx] = {"stream": stream, "ch": ch, "sr": sr, "name": dev["name"], "last_loud": 0.0}
-            except Exception:
-                continue  # device busy/unavailable: skip it, keep the others
-        if not self._src:
-            raise RuntimeError("No audio output device found. Connect speakers or headphones and restart.")
+        self._be.close()
+        try:
+            self._be.open()
+        finally:
+            self._src = self._be.sources
         while True:  # drop stale chunks from before the reconnect
             try:
                 self._q.get_nowait()
@@ -275,23 +194,16 @@ class AudioSTT(QThread):
                 break
 
     def _any_stream_dead(self):
-        for s in self._src.values():
-            try:
-                if not s["stream"].is_active():
-                    return True
-            except Exception:
-                return True
-        return False
+        return self._be.any_dead()
 
     # ---- thread entry ----
     def run(self):
         try:
-            import pyaudiowpatch as pyaudio
-            from faster_whisper import WhisperModel
+            self._be.check()
+            from faster_whisper import WhisperModel  # noqa: F401  (fail early if the speech engine is broken)
         except Exception as e:
             self.error.emit(f"Missing dependency: {e}")
             return
-        self._pyaudio = pyaudio
         if not self._load(self._model_name, self._device_pref):
             return
         try:
@@ -299,10 +211,9 @@ class AudioSTT(QThread):
             self.status.emit("ready")
             self._loop()
         except Exception as e:
-            self.error.emit(f"Audio capture failed: {e}")
+            self.error.emit(str(e) if isinstance(e, NoLoopbackError) else f"Audio capture failed: {e}")
         finally:
             self._close_all()
-
     def _load(self, name, pref) -> bool:
         self.status.emit("Loading speech model (a new model downloads once, ~75-500 MB)...")
         try:
@@ -323,7 +234,7 @@ class AudioSTT(QThread):
         silence = length = 0.0
         noise = 0.003
         active = None
-        last_ids = default_endpoint_ids()
+        last_ids = self._be.signature()
         last_poll = 0.0
         last_reopen = time.monotonic()
         pending_since = None
@@ -349,9 +260,9 @@ class AudioSTT(QThread):
             # --- notice device changes (earphones plugged in, Bluetooth call mode, default switched) ---
             if now - last_poll >= POLL_S:
                 last_poll = now
-                ids = default_endpoint_ids()
+                ids = self._be.signature()
                 changed = self._any_stream_dead() or (ids is not None and ids != last_ids)
-                if ids is None and now - last_reopen > 10:  # Core Audio unavailable: periodic refresh
+                if ids is None and self._be.refresh_s and now - last_reopen > self._be.refresh_s:  # no change feed: periodic refresh
                     changed = True
                 if changed and pending_since is None:
                     pending_since = now
@@ -361,7 +272,7 @@ class AudioSTT(QThread):
                 except Exception as e:
                     self.error.emit(f"Audio reconnect failed: {e}")
                     time.sleep(1.5)
-                last_ids = default_endpoint_ids()
+                last_ids = self._be.signature()
                 last_reopen = time.monotonic()
                 pending_since = None
                 preroll.clear()

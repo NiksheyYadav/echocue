@@ -1,7 +1,9 @@
 PyQt6
-pyaudiowpatch
 faster-whisper
 openai
 python-dotenv
 pynput
 numpy
+pyaudiowpatch; sys_platform == "win32"
+sounddevice; sys_platform == "darwin"
+soundcard>=0.4.4; sys_platform == "linux"
