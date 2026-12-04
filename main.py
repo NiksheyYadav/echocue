@@ -61,6 +61,7 @@ class Controller(QObject):
         self.transcript = ""
         self.buffer = ""
         self.listening = True
+        self.source = ""
         self.worker = None
         self._old = []
 
@@ -82,6 +83,7 @@ class Controller(QObject):
         self.stt = AudioSTT(resolve_stt_model(self.settings))
         self.stt.transcript_ready.connect(self.on_transcript)
         self.stt.status.connect(self.on_stt_status)
+        self.stt.source.connect(self.on_source)
         self.stt.error.connect(self.on_stt_error)
 
     def start(self):
@@ -89,7 +91,15 @@ class Controller(QObject):
 
     # ---- helpers ----
     def idle_status(self):
-        self.ov.set_status("Listening" if self.listening else "Paused")
+        if self.listening:
+            self.ov.set_status("Listening", self.source)
+        else:
+            self.ov.set_status("Paused")
+
+    def on_source(self, name):
+        self.source = name
+        if not (self.worker and self.worker.isRunning()):
+            self.idle_status()
 
     def retire_worker(self):
         w, self.worker = self.worker, None

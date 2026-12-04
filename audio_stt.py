@@ -1,6 +1,8 @@
+import ctypes
 import queue
 import threading
 import time
+import uuid
 from collections import deque
 
 import numpy as np
@@ -12,8 +14,76 @@ MAX_SPEECH_S = 8.0
 MIN_SPEECH_S = 0.35
 CHUNK_S = 0.03
 PREROLL_CHUNKS = 9
+LOUD_RMS = 0.01           # a device counts as "playing sound" above this level
+HANDOFF_S = 1.0           # switch source only after the current one was quiet this long
+POLL_S = 1.0              # how often to check for default-device changes
+DEFER_REINIT_S = 2.5      # max time a reconnect waits for the speaker to stop talking
 
 
+# ---------- Windows Core Audio: which devices are the defaults right now? ----------
+class _GUID(ctypes.Structure):
+    _fields_ = [("a", ctypes.c_uint32), ("b", ctypes.c_uint16), ("c", ctypes.c_uint16), ("d", ctypes.c_ubyte * 8)]
+
+
+def _guid(s: str) -> _GUID:
+    u = uuid.UUID(s)
+    return _GUID(u.time_low, u.time_mid, u.time_hi_version, (ctypes.c_ubyte * 8)(*u.bytes[8:]))
+
+
+_CLSID_ENUM = _guid("BCDE0395-E52F-467C-8E3D-C4579291692E")
+_IID_ENUM = _guid("A95664D2-9614-4F35-A746-DE8DB63617E6")
+_com_ready = threading.local()
+
+
+def _vcall(obj, idx, argtypes, *args):
+    vtbl = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+    fn = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(vtbl[idx])
+    return fn(obj, *args)
+
+
+def default_endpoint_ids():
+    """IDs of the default playback device (console) and default communications device.
+    Returns None if Core Audio can't be queried. Cheap enough to poll every second."""
+    try:
+        ole32 = ctypes.windll.ole32
+        if not getattr(_com_ready, "ok", False):
+            ole32.CoInitializeEx(None, 0)
+            _com_ready.ok = True
+        ole32.CoCreateInstance.argtypes = [
+            ctypes.POINTER(_GUID), ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(_GUID),
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        ole32.CoCreateInstance.restype = ctypes.c_long
+        ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+        enum = ctypes.c_void_p()
+        if ole32.CoCreateInstance(ctypes.byref(_CLSID_ENUM), None, 23, ctypes.byref(_IID_ENUM), ctypes.byref(enum)) != 0:
+            return None
+        ids = []
+        try:
+            for role in (0, 2):  # eConsole, eCommunications
+                dev = ctypes.c_void_p()
+                hr = _vcall(enum, 4, (ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)), 0, role, ctypes.byref(dev))
+                if hr != 0 or not dev:
+                    ids.append(None)
+                    continue
+                try:
+                    pid = ctypes.c_void_p()
+                    hr = _vcall(dev, 5, (ctypes.POINTER(ctypes.c_void_p),), ctypes.byref(pid))
+                    if hr == 0 and pid.value:
+                        ids.append(ctypes.wstring_at(pid.value))
+                        ole32.CoTaskMemFree(pid)
+                    else:
+                        ids.append(None)
+                finally:
+                    _vcall(dev, 2, ())
+        finally:
+            _vcall(enum, 2, ())
+        return tuple(ids)
+    except Exception:
+        return None
+
+
+# ---------- audio helpers ----------
 def to_16k_mono(raw: bytes, channels: int, sr: int) -> np.ndarray:
     a = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
     if channels > 1:
@@ -27,20 +97,15 @@ def to_16k_mono(raw: bytes, channels: int, sr: int) -> np.ndarray:
     return np.interp(np.linspace(0, len(a) - 1, n), np.arange(len(a)), a).astype(np.float32)
 
 
-def find_loopback(pa, pyaudio):
-    wasapi = pa.get_host_api_info_by_type(pyaudio.paWASAPI)
-    spk = pa.get_device_info_by_index(wasapi["defaultOutputDevice"])
-    if spk.get("isLoopbackDevice"):
-        return spk
-    for lb in pa.get_loopback_device_info_generator():
-        if spk["name"] in lb["name"]:
-            return lb
-    raise RuntimeError(f"No WASAPI loopback device found for '{spk['name']}'")
+def short_name(name: str, n: int = 30) -> str:
+    name = name.replace("[Loopback]", "").strip()
+    return name if len(name) <= n else name[: n - 1] + "…"
 
 
 class AudioSTT(QThread):
     transcript_ready = pyqtSignal(str, int)  # text, stt_ms
-    status = pyqtSignal(str)  # "ready" or a loading message
+    status = pyqtSignal(str)                 # "ready" or a loading message
+    source = pyqtSignal(str)                 # name of the device currently being heard
     error = pyqtSignal(str)
 
     def __init__(self, model_name="base.en", parent=None):
@@ -49,6 +114,10 @@ class AudioSTT(QThread):
         self._running = True
         self._listening = threading.Event()
         self._listening.set()
+        self._pa = None
+        self._pyaudio = None
+        self._src = {}
+        self._q: queue.Queue = queue.Queue()
 
     def set_listening(self, on: bool):
         if on:
@@ -59,6 +128,63 @@ class AudioSTT(QThread):
     def stop(self):
         self._running = False
 
+    # ---- device management: listen on EVERY output device, follow the one that is playing ----
+    def _close_all(self):
+        for s in self._src.values():
+            try:
+                s["stream"].stop_stream()
+                s["stream"].close()
+            except Exception:
+                pass
+        self._src = {}
+        if self._pa is not None:
+            try:
+                self._pa.terminate()  # lets PortAudio rediscover newly plugged devices next time
+            except Exception:
+                pass
+            self._pa = None
+
+    def _open_all(self):
+        self._close_all()
+        pyaudio = self._pyaudio
+        pa = pyaudio.PyAudio()
+        self._pa = pa
+        for dev in list(pa.get_loopback_device_info_generator()):
+            try:
+                ch, sr, idx = int(dev["maxInputChannels"]), int(dev["defaultSampleRate"]), int(dev["index"])
+                if ch < 1:
+                    continue
+
+                def cb(in_data, frame_count, time_info, status_flags, _idx=idx):
+                    self._q.put((_idx, in_data))
+                    return (None, pyaudio.paContinue)
+
+                stream = pa.open(
+                    format=pyaudio.paInt16, channels=ch, rate=sr, input=True, input_device_index=idx,
+                    frames_per_buffer=int(sr * CHUNK_S), stream_callback=cb,
+                )
+                stream.start_stream()
+                self._src[idx] = {"stream": stream, "ch": ch, "sr": sr, "name": dev["name"], "last_loud": 0.0}
+            except Exception:
+                continue  # device busy/unavailable: skip it, keep the others
+        if not self._src:
+            raise RuntimeError("No audio output device found. Connect speakers or headphones and restart.")
+        while True:  # drop stale chunks from before the reconnect
+            try:
+                self._q.get_nowait()
+            except queue.Empty:
+                break
+
+    def _any_stream_dead(self):
+        for s in self._src.values():
+            try:
+                if not s["stream"].is_active():
+                    return True
+            except Exception:
+                return True
+        return False
+
+    # ---- thread entry ----
     def run(self):
         try:
             import pyaudiowpatch as pyaudio
@@ -66,57 +192,86 @@ class AudioSTT(QThread):
         except Exception as e:
             self.error.emit(f"Missing dependency: {e}")
             return
+        self._pyaudio = pyaudio
         self.status.emit("Loading speech model (first run downloads ~150 MB)...")
         try:
             model = WhisperModel(self._model_name, device="cpu", compute_type="int8", cpu_threads=4)
         except Exception as e:
             self.error.emit(f"Could not load Whisper model: {e}")
             return
-
-        pa = pyaudio.PyAudio()
-        stream = None
         try:
-            dev = find_loopback(pa, pyaudio)
-            ch = int(dev["maxInputChannels"])
-            sr = int(dev["defaultSampleRate"])
-            q: queue.Queue = queue.Queue()
-
-            def cb(in_data, frame_count, time_info, status_flags):
-                q.put(in_data)
-                return (None, pyaudio.paContinue)
-
-            stream = pa.open(
-                format=pyaudio.paInt16, channels=ch, rate=sr, input=True,
-                input_device_index=int(dev["index"]),
-                frames_per_buffer=int(sr * CHUNK_S), stream_callback=cb,
-            )
-            stream.start_stream()
+            self._open_all()
             self.status.emit("ready")
-            self._loop(q, ch, sr, model)
+            self._loop(model)
         except Exception as e:
             self.error.emit(f"Audio capture failed: {e}")
         finally:
-            try:
-                if stream is not None:
-                    stream.stop_stream()
-                    stream.close()
-            except Exception:
-                pass
-            pa.terminate()
+            self._close_all()
 
-    def _loop(self, q, ch, sr, model):
+    def _loop(self, model):
         preroll: deque = deque(maxlen=PREROLL_CHUNKS)
         buf: list = []
         speaking = False
-        silence = 0.0
-        length = 0.0
+        silence = length = 0.0
         noise = 0.003
+        active = None
+        last_ids = default_endpoint_ids()
+        last_poll = 0.0
+        last_reopen = time.monotonic()
+        pending_since = None
 
         while self._running:
+            now = time.monotonic()
+
+            # --- notice device changes (earphones plugged in, Bluetooth call mode, default switched) ---
+            if now - last_poll >= POLL_S:
+                last_poll = now
+                ids = default_endpoint_ids()
+                changed = self._any_stream_dead() or (ids is not None and ids != last_ids)
+                if ids is None and now - last_reopen > 10:  # Core Audio unavailable: periodic refresh
+                    changed = True
+                if changed and pending_since is None:
+                    pending_since = now
+            if pending_since is not None and (not speaking or now - pending_since > DEFER_REINIT_S):
+                try:
+                    self._open_all()
+                except Exception as e:
+                    self.error.emit(f"Audio reconnect failed: {e}")
+                    time.sleep(1.5)
+                last_ids = default_endpoint_ids()
+                last_reopen = time.monotonic()
+                pending_since = None
+                preroll.clear()
+                buf, speaking, silence, length = [], False, 0.0, 0.0
+                active = None
+                continue
+
+            # --- next audio chunk ---
             try:
-                x = to_16k_mono(q.get(timeout=0.2), ch, sr)
+                idx, raw = self._q.get(timeout=0.2)
+                src = self._src.get(idx)
+                if src is None:
+                    continue
+                x = to_16k_mono(raw, src["ch"], src["sr"])
                 dur = len(x) / TARGET_SR
                 rms = float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
+                loud = rms > LOUD_RMS
+                if loud:
+                    src["last_loud"] = now
+                cur = self._src.get(active)
+                if active is None or cur is None:
+                    if not loud:
+                        continue
+                    active = idx
+                    self.source.emit(short_name(src["name"]))
+                elif idx != active:
+                    if loud and now - cur["last_loud"] > HANDOFF_S:  # current device went quiet: follow the new one
+                        active = idx
+                        preroll.clear()
+                        buf, speaking, silence, length = [], False, 0.0, 0.0
+                        self.source.emit(short_name(src["name"]))
+                    else:
+                        continue
             except queue.Empty:
                 x, dur, rms = None, 0.2, 0.0
 

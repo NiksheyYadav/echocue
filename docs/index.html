@@ -208,7 +208,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;
   <div class="rings"><b></b><b></b><b></b><b></b></div>
   <div class="wrap">
     <div>
-      <span class="pill" data-r><i></i>Free · Windows 10 / 11 · v1.0</span>
+      <span class="pill" data-r><i></i>Free · Windows 10 / 11 · v1.1</span>
       <h1 data-r style="--d:.08s">Hears them.<br><span class="grad">Writes your answer.</span></h1>
       <p class="lead" data-r style="--d:.16s">EchoCue listens to the other person through your speakers, transcribes it on your own machine, and streams a ready‑to‑adapt answer onto a small overlay that stays right where you can see it.</p>
       <div class="cta" data-r style="--d:.24s">
@@ -251,7 +251,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;
     <p class="eyebrow" data-r>Features</p>
     <h2 data-r style="--d:.06s">Small window. Serious plumbing.</h2>
     <div class="bento">
-      <div class="card tilt t1" data-r data-glow data-tilt><div class="ico">🎧</div><h3>Hears the other side</h3><p>WASAPI loopback picks up exactly what your speakers play — Zoom, Meet, Teams, a recording, anything.</p></div>
+      <div class="card tilt t1" data-r data-glow data-tilt><div class="ico">🎧</div><h3>Hears the other side</h3><p>Speakers, earphones or Bluetooth: EchoCue follows whichever device is playing the call, and reconnects by itself when you plug something in or switch devices.</p></div>
       <div class="card tilt t2" data-r data-glow data-tilt style="--d:.08s"><div class="ico">⚡</div><h3>Built for low latency</h3><p>Streaming tokens, a live latency footer (<code>STT · TTFT · Total</code>) and a 4‑thread int8 Whisper.</p></div>
       <div class="card tilt t3" data-r data-glow data-tilt><div class="ico">🧠</div><h3>Right framework</h3><p>Detects the question type and answers in the matching shape.</p></div>
       <div class="card tilt t4" data-r data-glow data-tilt style="--d:.08s"><div class="ico">📝</div><h3>Your context</h3><p>Paste your role, topic or resume highlights so answers sound like you.</p></div>
@@ -306,6 +306,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;
       <div class="q" data-r><button aria-expanded="false">Does it work on Mac or Linux?<span class="pm"></span></button><div class="a"><div><p>Not yet. EchoCue relies on Windows WASAPI loopback audio, so it's Windows 10/11 only for now.</p></div></div></div>
       <div class="q" data-r><button aria-expanded="false">Is it really free?<span class="pm"></span></button><div class="a"><div><p>EchoCue is free. The answers come from NVIDIA's hosted API using your own key; NVIDIA's current free tier and limits are on build.nvidia.com and may change.</p></div></div></div>
       <div class="q" data-r><button aria-expanded="false">What leaves my computer?<span class="pm"></span></button><div class="a"><div><p>Audio is transcribed on your PC and never uploaded. Only the last ~600 characters of transcript plus the context you typed are sent to NVIDIA to generate an answer.</p></div></div></div>
+      <div class="q" data-r><button aria-expanded="false">Does it work with earphones or a Bluetooth headset?<span class="pm"></span></button><div class="a"><div><p>Yes. EchoCue listens on every playback device and follows the one that's actually playing sound. If you plug in earphones, connect Bluetooth, or your meeting app switches to a headset's call mode, it reconnects within a couple of seconds. The overlay shows which device it's hearing. It doesn't record your microphone, only what plays on your PC.</p></div></div></div>
       <div class="q" data-r><button aria-expanded="false">Will it show up if I share my screen?<span class="pm"></span></button><div class="a"><div><p>Yes — it's a normal visible window, and that's by design. You can hide it any time with <span class="kbd">Ctrl+Shift+H</span>.</p></div></div></div>
       <div class="q" data-r><button aria-expanded="false">Can I use it in real interviews or exams?<span class="pm"></span></button><div class="a"><div><p>EchoCue is built for practice, rehearsal and your own meetings. Many interviews, exams and workplaces restrict AI help — check the rules that apply to you and use it honestly.</p></div></div></div>
       <div class="q" data-r><button aria-expanded="false">How fast is it?<span class="pm"></span></button><div class="a"><div><p>It's tuned for speed: local int8 Whisper, streamed tokens, and a live latency footer so you can see your own numbers. Switch to a smaller speech model (<code>STT_MODEL=tiny.en</code>) for more speed on slower PCs.</p></div></div></div>
