@@ -51,7 +51,7 @@ jobs:
       - name: Build (macOS / Linux)
         if: runner.os != 'Windows'
         shell: bash
-        run: ./build.sh
+        run: bash ./build.sh
 
       - name: Self-test the packaged app (Windows)
         if: runner.os == 'Windows'
