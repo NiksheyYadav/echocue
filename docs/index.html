@@ -257,11 +257,11 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;
     </div>
     <div class="player" data-r style="--d:.2s">
       <video id="launch-video" controls playsinline preload="metadata" poster="video/poster-en.png">
-        <source src="video/EchoCue-launch-en.mp4" type="video/mp4">
+        <source src="video/EchoCue-launch-en.mp4?v=2" type="video/mp4">
         <track id="launch-track" kind="captions" srclang="en" label="English" src="video/EchoCue-launch-en.vtt" default>
       </video>
     </div>
-    <p class="watch-note">Footage is the real app. Voiceover generated with ElevenLabs.</p>
+    <p class="watch-note">Footage is the real app. Voiceover and music generated with ElevenLabs.</p>
   </div>
 </section>
 
@@ -406,8 +406,8 @@ if(!RM){
 /* launch video: English / Hindi */
 const vid=$('#launch-video');
 if(vid){
-  const meta={en:{src:'video/EchoCue-launch-en.mp4',vtt:'video/EchoCue-launch-en.vtt',poster:'video/poster-en.png',label:'English'},
-              hi:{src:'video/EchoCue-launch-hi.mp4',vtt:'video/EchoCue-launch-hi.vtt',poster:'video/poster-hi.png',label:'हिन्दी'}};
+  const meta={en:{src:'video/EchoCue-launch-en.mp4?v=2',vtt:'video/EchoCue-launch-en.vtt',poster:'video/poster-en.png',label:'English'},
+              hi:{src:'video/EchoCue-launch-hi.mp4?v=2',vtt:'video/EchoCue-launch-hi.vtt',poster:'video/poster-hi.png',label:'हिन्दी'}};
   $$('.langs button').forEach(b=>b.addEventListener('click',()=>{
     const l=b.dataset.lang, m=meta[l]; if(b.getAttribute('aria-pressed')==='true') return;
     $$('.langs button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
