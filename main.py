@@ -272,6 +272,9 @@ def resource_path(rel: str) -> str:
 def selftest() -> int:
     """Used by CI on the packaged app: build the UI offscreen, check the audio library, run the speech engine once."""
     out = os.environ.get("ECHOCUE_SELFTEST_OUT")
+    import faulthandler
+
+    faulthandler.dump_traceback_later(240, exit=True)  # a hang prints where it is stuck instead of waiting forever
 
     def say(msg):
         print(msg, flush=True)

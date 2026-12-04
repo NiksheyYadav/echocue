@@ -11,6 +11,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -19,7 +20,7 @@ jobs:
           - { name: macOS-arm64,    os: macos-latest,    asset: EchoCue-macOS-arm64.zip }
           - { name: macOS-intel,    os: macos-15-intel,  asset: EchoCue-macOS-x64.zip }
           - { name: Linux-x64,      os: ubuntu-22.04,    asset: EchoCue-Linux-x64.tar.gz }
-          - { name: Linux-arm64,    os: ubuntu-22.04-arm, asset: EchoCue-Linux-arm64.tar.gz }
+          - { name: Linux-arm64,    os: ubuntu-24.04-arm, asset: EchoCue-Linux-arm64.tar.gz }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
